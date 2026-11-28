@@ -152,7 +152,8 @@ public class ChannelKeyRotationTest extends BaseInstrumentedTest {
         onView(withText(R.string.action_add)).perform(click());
         waitForServerMember(memberUserId);
 
-        onView(withText(serverName)).perform(click());
+        openRotationTestServer();
+        onView(withId(R.id.fab_add_channel)).check(matches(isDisplayed()));
         onView(withId(R.id.fab_add_channel)).perform(click());
         replaceInto(R.id.edittext_name, channelName);
         onView(withText(R.string.action_add)).perform(click());
@@ -204,8 +205,16 @@ public class ChannelKeyRotationTest extends BaseInstrumentedTest {
 
     private void openRotationTestChannel() {
         waitForTextInRecyclerView(R.id.recyclerview_transform, serverName);
-        onView(withText(serverName)).perform(click());
+        openRotationTestServer();
         openRotationChannelInRooms();
+    }
+
+    private void openRotationTestServer() {
+        onView(withId(R.id.recyclerview_transform))
+                .perform(androidx.test.espresso.contrib.RecyclerViewActions.actionOnItem(
+                        hasDescendant(withText(serverName)), click()));
+        onView(withId(R.id.toolbar))
+                .check(matches(hasDescendant(withText(serverName))));
     }
 
     private void openRotationChannelInRooms() {
