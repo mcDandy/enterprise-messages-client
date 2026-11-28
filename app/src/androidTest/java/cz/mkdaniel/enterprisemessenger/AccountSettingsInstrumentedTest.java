@@ -36,7 +36,7 @@ public class AccountSettingsInstrumentedTest extends BaseInstrumentedTest {
         onView(withId(R.id.button_edit_display_name)).perform(click());
         onView(withHint(R.string.hint_display_name))
                 .perform(click(), replaceText(displayName), closeSoftKeyboard());
-        onView(withText(R.string.action_save)).perform(click());
+        onView(withText(android.R.string.ok)).perform(click());
         onView(withText(displayName)).check(matches(isDisplayed()));
     }
 
