@@ -46,7 +46,7 @@ tasks.register('generateJavadocs', Javadoc) {
     description = 'Generates JavaDoc for the main application source.'
     source android.sourceSets.main.java.srcDirs
     classpath = files(
-            android.bootClasspath,
+            androidComponents.sdkComponents.androidJar,
             configurations.debugCompileClasspath
     )
     destinationDir = layout.buildDirectory.dir('docs/javadoc').get().asFile
