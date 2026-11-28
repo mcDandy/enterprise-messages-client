@@ -5,7 +5,9 @@ import android.util.Log;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -66,6 +68,13 @@ public class ChannelKeyRegistry {
      * verdict of a failed attempt and only has to retry it once this counter moves.
      */
     private long keyEpoch = 0L;
+
+    /**
+     * The value {@link #keyEpoch} held the last time {@code channelId} gained or lost a key, so a
+     * reader can tell whether the keys of <i>that</i> channel have moved since it gave up on a
+     * payload. Bounded by the number of channels this device holds a key for.
+     */
+    private final Map<Long, Long> channelKeyEpoch = new HashMap<>();
 
     public ChannelKeyRegistry(SecureBlobStore blobs) {
         this.blobs = blobs;
@@ -367,10 +376,29 @@ public class ChannelKeyRegistry {
      * tells a caller whether the keys that failed are still the keys on this device, which is what
      * lets a reader cache an unreadable message without losing it for good.
      *
+     * <p>
+     * Prefer {@link #keyEpoch(long)} when the attempt concerns one channel: this counter is global,
+     * so a rotation in any other channel moves it too and throws away verdicts that are still true.
+     *
      * @return the key epoch result
      */
     public synchronized long keyEpoch() {
         return keyEpoch;
+    }
+
+    /**
+     * Value of {@link #keyEpoch()} as it stood when {@code channelId} last gained or lost a key.
+     * A verdict about a payload of that channel stays valid until this value moves, which is a much
+     * narrower condition than the global counter: traffic in another channel must not make a reader
+     * re-sweep keys it has already tried.
+     *
+     * @param channelId the identifier of the channel
+     * @return the per-channel key epoch result
+     */
+    public synchronized long keyEpoch(long channelId) {
+        final Long touched = channelKeyEpoch.get(channelId);
+
+        return touched == null ? keyEpoch : touched;
     }
 
     /**
@@ -397,7 +425,7 @@ public class ChannelKeyRegistry {
         appendHistory(channelId, new KeyVersion(version, key));
 
         // A key this device can now open has to invalidate any cached "nothing opens that payload".
-        ++keyEpoch;
+        markKeyEpoch(channelId);
 
         Log.d(TAG, "Added recovered key " + version + " of channel " + channelId + " as readable only");
 
@@ -496,7 +524,7 @@ public class ChannelKeyRegistry {
         blobs.remove(historyAlias(channelId));
         blobs.remove(serverMapAlias(channelId));
 
-        ++keyEpoch;
+        markKeyEpoch(channelId);
     }
 
     /**
@@ -509,6 +537,9 @@ public class ChannelKeyRegistry {
         }
 
         ++keyEpoch;
+
+        // No channel keeps a key any more, so every per-channel stamp would name keys that are gone.
+        channelKeyEpoch.clear();
     }
 
     /**
@@ -629,7 +660,16 @@ public class ChannelKeyRegistry {
 
         // Every key this device starts holding - created, rotated or adopted from a peer - goes
         // through here, so the counter cannot miss a change that could open a new payload.
+        markKeyEpoch(channelId);
+    }
+
+    /**
+     * Records that the keys of {@code channelId} changed, bumping the global counter and stamping
+     * the channel with the new value.
+     */
+    private void markKeyEpoch(long channelId) {
         ++keyEpoch;
+        channelKeyEpoch.put(channelId, keyEpoch);
     }
 
     /**

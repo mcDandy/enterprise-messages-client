@@ -340,6 +340,13 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
     private final Map<Long, Long> keyRequestSentAt = new ConcurrentHashMap<>();
     private final Map<Long, Integer> keyRequestCount = new ConcurrentHashMap<>();
     /**
+     * The server key rows this device already asked the members of a channel for, per channel. A row
+     * stays in here once named: asking twice for a key no member holds would only add handshake
+     * messages to the channel, and a member who gains the key later answers the request that is
+     * already in the history when it is replayed to it live.
+     */
+    private final Map<Long, Set<UUID>> askedServerRows = new ConcurrentHashMap<>();
+    /**
      * Offers already applied, by fingerprint, so a page of history that is re-read every few seconds
      * does not reopen the same key blob each time.
      */
@@ -1155,12 +1162,13 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                 }
 
                 final List<Message> decrypted = new ArrayList<>();
-                // Snapshot of the key state: a message written off as unreadable is retried as soon
-                // as this device gains a key, and not one poll before.
-                final long keyEpoch = channelKeys.keyEpoch();
+                // Snapshot of the key state of THIS channel: a message written off as unreadable is
+                // retried as soon as this device gains a key of this channel, and not one poll before.
+                final long keyEpoch = channelKeys.keyEpoch(channelId);
                 final List<UUID> missingRows = new ArrayList<>();
                 int reused = 0;
                 int unreadable = 0;
+                int skipped = 0;
 
                 for (int i = 0; i < messages.length(); i++) {
                     final JSONObject item = messages.optJSONObject(i);
@@ -1182,9 +1190,11 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                                 ? null
                                 : historyUndecryptableAtEpoch.get(serverMessageId);
                         if (unreadableSince != null && unreadableSince == keyEpoch) {
-                            // No key of this device opened it, and the key set has not moved since
-                            // that attempt, so sweeping the same candidates cannot end differently.
-                            unreadable++;
+                            // No key of this device opened it, and no key of this channel has moved
+                            // since that attempt, so sweeping the same candidates cannot end
+                            // differently. Counted apart from {@code unreadable}, which reports
+                            // payloads this device actually tried and failed to open.
+                            skipped++;
                             continue;
                         }
 
@@ -1267,16 +1277,31 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                 }
 
                 if (!missingRows.isEmpty()) {
-                    requestMissingKeys(channelId, missingRows);
+                    final Set<UUID> asked =
+                            askedServerRows.computeIfAbsent(channelId, k -> ConcurrentHashMap.newKeySet());
+                    final List<UUID> neverAsked = new ArrayList<>();
+
+                    for (final UUID row : missingRows) {
+                        if (!asked.contains(row)) {
+                            neverAsked.add(row);
+                        }
+                    }
+
+                    // Asking again for a row already named would only repeat handshake the members
+                    // have seen, so a page that keeps holding the same sealed messages stays quiet.
+                    if (!neverAsked.isEmpty()) {
+                        requestMissingKeys(channelId, neverAsked);
+                    }
                 }
 
-                if (reused > 0 || unreadable > 0) {
+                if (!decrypted.isEmpty() || reused > 0 || unreadable > 0 || skipped > 0) {
                     // One line per page instead of one per candidate key: the chat screen asks for
                     // this page every few seconds.
                     Log.d(TAG, "fetchMessagePage: channel " + channelId + " page " + page + " - "
                             + decrypted.size() + " messages delivered, " + reused
                             + " reused from cache, " + unreadable
-                            + " sealed with a key this device does not have");
+                            + " sealed with a key this device does not have, " + skipped
+                            + " still sealed and not retried");
                 }
 
                 java.util.Collections.reverse(decrypted);
@@ -1599,6 +1624,13 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                 // channel unreadable for good after a refused or unreachable request.
                 final ChannelKeyRegistry.KeyVersion candidate = channelKeys.newUnstoredKey();
 
+                // A membership change is a rotation, and who is in this list decides who can read
+                // what: a member being added is deliberately excluded from the key that sealed the
+                // history before it joined. Worth a line every time.
+                Log.i(TAG, "Rotating the key of channel " + channelId + " because member " + userId
+                        + " was added: new key version " + candidate.version()
+                        + ", sealed to members " + memberIds);
+
                 // This device is one of the recipients of its own envelopes, so the server has to
                 // hold this device's current identity key as well before anything is sealed.
                 publishIdentityKeyIfStale();
@@ -1610,6 +1642,9 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                     // sealed with the old one, and nothing announces that it did.
                     final byte[] peerSecret = refreshPeerSecret(peerId);
                     if (peerSecret == null) {
+                        Log.e(TAG, "Cannot complete the membership rotation of channel " + channelId
+                                + ": member " + peerId + " has no usable public key on the server, so"
+                                + " the whole fan-out is aborted and NO member receives the new key");
                         postFailure(callback, "Could not establish encryption secret for member " + peerId);
                         return;
                     }
@@ -1636,9 +1671,15 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                     return;
                 }
 
+                Log.i(TAG, "Server accepted " + envelopes.length() + " key envelope(s) for channel "
+                        + channelId + " (key version " + candidate.version()
+                        + "); the new member can open its copy once the server delivers it");
+
                 adoptDistributedKey(channelId, candidate);
                 mainHandler.post(() -> callback.onResult(null));
             } catch (final Exception e) {
+                Log.w(TAG, "Key rotation for a membership change in channel " + channelId
+                        + " failed: " + e.getMessage());
                 postFailure(callback, "Could not add channel member: " + e.getMessage());
             }
         });
@@ -1705,6 +1746,12 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                 // channel unreadable for good after a refused or unreachable request.
                 final ChannelKeyRegistry.KeyVersion candidate = channelKeys.newUnstoredKey();
 
+                // The removed member is already out of memberIds, so it is not given this key and
+                // cannot read anything written from now on.
+                Log.i(TAG, "Rotating the key of channel " + channelId + " because member " + userId
+                        + " was removed: new key version " + candidate.version()
+                        + ", sealed to members " + memberIds);
+
                 // This device is one of the recipients of its own envelopes, so the server has to
                 // hold this device's current identity key as well before anything is sealed.
                 publishIdentityKeyIfStale();
@@ -1716,6 +1763,9 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                     // sealed with the old one, and nothing announces that it did.
                     final byte[] peerSecret = refreshPeerSecret(peerId);
                     if (peerSecret == null) {
+                        Log.e(TAG, "Cannot complete the membership rotation of channel " + channelId
+                                + ": member " + peerId + " has no usable public key on the server, so"
+                                + " the whole fan-out is aborted and NO member receives the new key");
                         postFailure(callback, "Could not establish encryption secret for member " + peerId);
                         return;
                     }
@@ -1738,9 +1788,16 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                 final RestResponse response = executePostArray(
                         String.format(Locale.US, "/api/channels/%d/members/%d/remove", channelId, userId), envelopes);
                 if (!response.isSuccessful()) {
+                    Log.w(TAG, "Server rejected the key fan-out for channel " + channelId
+                            + " (key version " + candidate.version() + "), so this device keeps its"
+                            + " old key and member " + userId + " removal left the channel unrotated");
                     failRest(response, callback, "Removing the channel member");
                     return;
                 }
+
+                Log.i(TAG, "Server accepted " + envelopes.length() + " key envelope(s) for channel "
+                        + channelId + " (key version " + candidate.version()
+                        + "); each remaining member can open its own copy");
 
                 adoptDistributedKey(channelId, candidate);
                 mainHandler.post(() -> callback.onResult(null));
@@ -2271,7 +2328,15 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                 // Not a failure to report here: a channel the administrator just created legitimately
                 // has no key until a second member is added, and the user is told when he is actually
                 // blocked, in sendChatMessage.
-                Log.w(TAG, "Channel " + id + " has no key on this device; nothing here can be read or sent until a member hands one over");
+                Log.w(TAG, "Channel " + id + " has NO key on this device (not even a superseded one"
+                        + "); nothing here can be read or sent until the server delivers a key"
+                        + " envelope. If this device was already a member, the envelope never"
+                        + " arrived or never opened - look for UNICAST_ROTATED_KEY lines");
+            } else {
+                Log.d(TAG, "Channel " + id + " opened with key version "
+                        + channelKeys.currentVersion(id) + ", "
+                        + channelKeys.decryptCandidates(id).size()
+                        + " readable key(s) in total");
             }
 
             executor.execute(() -> {
@@ -2491,9 +2556,17 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                                            final byte[] cipher_text) {
         final String fingerprint = envelopeFingerprint(cipher_text);
 
+        Log.i(TAG, "Key envelope " + fingerprint + " from peer " + senderUserId
+                + " (server row " + serverKeyVersion + ", " + cipher_text.length
+                + " bytes): attempting to open it with the secret shared with that peer");
+
         try {
             byte[] peerSecret = peerSecrets.secret(senderUserId);
             byte[] plain = null;
+
+            Log.d(TAG, "Key envelope " + fingerprint + ": this device "
+                    + (peerSecret == null ? "has NO cached secret with peer " + senderUserId
+                    : "has a cached secret with peer " + senderUserId));
 
             for (int attempt = 0; attempt < 2; attempt++) {
                 if (peerSecret == null) {
@@ -2517,6 +2590,11 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                         return false;
                     }
 
+                    Log.i(TAG, "Key envelope " + fingerprint + ": deriving a secret from peer "
+                            + senderUserId + "'s server key ["
+                            + identityFingerprint(senderKey) + "], which is the copy the server holds"
+                            + " for it right now");
+
                     peerSecrets.store(senderUserId, cryptoManager.deriveSharedSecret(senderKey));
                     peerSecret = peerSecrets.secret(senderUserId);
 
@@ -2539,9 +2617,20 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                         // Either the envelope was sealed for an identity key this device no longer has,
                         // or it is not an envelope at all. A wrong secret is not cleared by retrying,
                         // but the attempt counter still has to see it before it is dropped.
-                        Log.w(TAG, "Failed to decrypt unicast from peer " + senderUserId
+                        //
+                        // This is the signature of an identity-key mismatch: the sender sealed this
+                        // for the public key the server held for THIS device at that moment. If this
+                        // device has since replaced its key pair and the sender sealed before that
+                        // landed, nothing here can ever open the envelope. Compare the identity key
+                        // fingerprint this device published (see publishIdentityKeyIfStale) with the
+                        // one the sender logged when it sealed.
+                        Log.e(TAG, "Failed to decrypt unicast from peer " + senderUserId
                                 + " even after fetching fresh public key (envelope " + fingerprint
-                                + "): " + e.getMessage());
+                                + ", server row " + serverKeyVersion + "): " + e.getMessage()
+                                + ". This device's identity key is ["
+                                + identityFingerprint(cryptoManager.getPublicKeyBase64())
+                                + "]; if the sender sealed with a different fingerprint, the envelope"
+                                + " was sealed for a key pair this device no longer owns");
 
                         return false;
                     }
@@ -2576,12 +2665,19 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                         + channelId + " is key " + version + ": " + e.getMessage());
             }
 
+            Log.i(TAG, "Key envelope " + fingerprint + " opened: it carries key version " + version
+                    + " of channel " + channelId + " (server row " + serverKeyVersion
+                    + "), which this device's current key of that channel is "
+                    + channelKeys.currentVersion(channelId));
+
             final boolean adopted = channelKeys.adoptChannelKey(channelId, version, key);
             if (!adopted) {
                 // Already this device's key - its own unicast echoed back, a duplicate delivery, or a
                 // version it superseded earlier. Nothing to learn from it, so the queue advances.
-                Log.d(TAG, "Key envelope " + fingerprint + " from peer " + senderUserId + " carried key "
-                        + version + ", which channel " + channelId + " already knows");
+                Log.i(TAG, "Key envelope " + fingerprint + " from peer " + senderUserId + " carried key "
+                        + version + ", which channel " + channelId + " already knows"
+                        + " (current: " + channelKeys.currentVersion(channelId)
+                        + "); nothing adopted, queue advances");
 
                 return true;
             }
@@ -2595,7 +2691,7 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
         } catch (final Exception exception) {
             // A KeyStore or REST hiccup is exactly the transient failure a retry exists for.
             Log.w(TAG, "A key rotation unicast from peer " + senderUserId + " (envelope " + fingerprint
-                    + ") could not be opened", exception);
+                    + ", server row " + serverKeyVersion + ") could not be opened", exception);
 
             return false;
         }
@@ -2631,6 +2727,53 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                 + " sealed with that key stay unreadable until a member re-keys the channel");
 
         sendAcknowledgement();
+    }
+
+    /**
+     * Comma-separated key versions, for a log line that has to say which keys a device holds without
+     * revealing the keys themselves.
+     *
+     * @param keys the key versions to label
+     * @return the versions of result
+     */
+    private static String versionsOf(final List<ChannelKeyRegistry.KeyVersion> keys) {
+        final StringBuilder out = new StringBuilder();
+
+        for (final ChannelKeyRegistry.KeyVersion key : keys) {
+            if (out.length() > 0) {
+                out.append(", ");
+            }
+
+            out.append(key.version());
+        }
+
+        return out.toString();
+    }
+
+    /**
+     * Short label identifying an identity public key, so two copies of a key can be recognised as the
+     * same or different across devices and across a reinstall. A digest prefix reveals nothing about
+     * the key and is safe to log, unlike the key itself.
+     *
+     * @param publicKey the encoded public key to label
+     * @return the identity key fingerprint result
+     */
+    private static String identityFingerprint(final byte[] publicKey) {
+        if (publicKey == null || publicKey.length == 0) {
+            return "<none>";
+        }
+
+        return envelopeFingerprint(publicKey);
+    }
+
+    /**
+     * As {@link #identityFingerprint(byte[])} for the Base64 form the server stores.
+     *
+     * @param publicKeyBase64 the Base64 encoded public key to label
+     * @return the identity key fingerprint result
+     */
+    private static String identityFingerprint(final String publicKeyBase64) {
+        return identityFingerprint(CryptoManager.decodePeerKey(publicKeyBase64));
     }
 
     /**
@@ -2677,6 +2820,13 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
      * Answers a member's request for keys this device holds. The answer is sealed with the ECDH secret
      * shared with the requester rather than with the channel key, so a member who joins later and is
      * not meant to read that history cannot pick the keys up off the channel.
+     * <p>
+     * Only keys this device can name through a recorded server-row pairing are ever offered. That
+     * restriction is the access control, not an oversight: membership of a channel rotates its key and
+     * hands the new one to the members that remain, so a key this device cannot pair with a row is a
+     * rotation it was deliberately excluded from. Offering the current key instead - which is what a
+     * member added after a rotation holds - would hand a newcomer the key of every message written
+     * before it joined, which is exactly what the rotation exists to prevent.
      *
      * @param channelId the identifier of the channel
      * @param request the key-recovery request to encode or process
@@ -2690,15 +2840,18 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
 
         final Set<UUID> seen = new java.util.HashSet<>();
         final List<ChannelKeyRegistry.KeyVersion> held = new ArrayList<>();
+        final List<ChannelKeyRegistry.KeyVersion> candidates =
+                channelKeys.decryptCandidates(channelId);
 
         for (final UUID row : request.serverRows()) {
             final UUID clientVersion = channelKeys.clientVersionFor(channelId, row);
 
+            // No pairing means no answer, and that silence is correct: see the method comment.
             if (clientVersion == null || !seen.add(clientVersion)) {
                 continue;
             }
 
-            for (final ChannelKeyRegistry.KeyVersion candidate : channelKeys.decryptCandidates(channelId)) {
+            for (final ChannelKeyRegistry.KeyVersion candidate : candidates) {
                 if (candidate.version().equals(clientVersion)) {
                     held.add(candidate);
                 }
@@ -2706,8 +2859,15 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
         }
 
         if (held.isEmpty()) {
-            Log.d(TAG, "Member " + request.requesterUserId() + " asks for keys of channel " + channelId
-                    + " that this device does not hold either");
+            // The expected answer when the requester wants a rotation this device was excluded from.
+            // Naming what each side has makes the two cases distinguishable: a requester asking for a
+            // row nobody can pair is missing history it was never entitled to, whereas a responder
+            // with keys but no pairing points at a lost server-row map.
+            Log.i(TAG, "Not answering the key request of member " + request.requesterUserId()
+                    + " for channel " + channelId + ": it asks for server rows " + request.serverRows()
+                    + ", this device holds " + candidates.size() + " key(s) "
+                    + "[" + versionsOf(candidates) + "] and can pair none of those rows"
+                    + " (it was not part of those rotations, or the pairing map is gone)");
 
             return;
         }
@@ -2778,7 +2938,9 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
             }
 
             Log.i(TAG, "Recovered " + adopted + " key(s) of channel " + channelId + " from member "
-                    + offer.responderUserId() + "; unreadable history is retried on the next load");
+                    + offer.responderUserId() + "; unreadable history is retried on the next load"
+                    + ". This device now holds " + channelKeys.decryptCandidates(channelId).size()
+                    + " readable key(s) of that channel");
         } catch (final Exception e) {
             // Let a later delivery of the same offer try again.
             appliedKeyOffers.remove(fingerprint);
@@ -2816,8 +2978,24 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
         keyRequestCount.put(channelId, sent + 1);
 
         try {
+            // What this device can and cannot read, next to what it is asking for: a requester that
+            // holds no key of the channel at all is a member whose envelope never arrived, whereas one
+            // that holds the current key is simply missing older rotations it was excluded from.
+            final List<ChannelKeyRegistry.KeyVersion> ownKeys =
+                    channelKeys.decryptCandidates(channelId);
+
+            Log.i(TAG, "Asking the members of channel " + channelId + " for server rows " + rows
+                    + "; this device holds " + ownKeys.size() + " key(s) ["
+                    + versionsOf(ownKeys) + "], current " + channelKeys.currentVersion(channelId));
+
             sendChatPayload(channelId,
                     KeyRecoveryMessage.encodeRequest(myUserId, rows).getBytes(StandardCharsets.UTF_8));
+
+            // Only rows that actually left this device are marked as asked, so a send that threw can
+            // be named again on the next page rather than being silently dropped forever.
+            askedServerRows
+                    .computeIfAbsent(channelId, k -> ConcurrentHashMap.newKeySet())
+                    .addAll(rows);
 
             Log.i(TAG, "Asked the members of channel " + channelId + " for " + rows.size()
                     + " key(s) this device is missing (attempt " + (sent + 1)
@@ -2846,12 +3024,28 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
         try {
             final String localKey = cryptoManager.getPublicKeyBase64();
 
-            if (localKey == null || localKey.isEmpty() || localKey.equals(publishedPublicKey)) {
+            if (localKey == null || localKey.isEmpty()) {
+                // No identity to publish: every peer that seals an envelope for this device from now
+                // on will be sealing it for whatever the server holds, which may be nothing usable.
+                Log.e(TAG, "publishIdentityKeyIfStale: this device has NO identity public key"
+                        + " (KeyStore entry unavailable or not yet created); it cannot receive"
+                        + " channel keys until the identity is restored");
+
+                return;
+            }
+
+            if (localKey.equals(publishedPublicKey)) {
+                Log.v(TAG, "publishIdentityKeyIfStale: server already holds this device's key"
+                        + " (" + identityFingerprint(localKey) + "), nothing to do");
+
                 return;
             }
 
             final long myUserId = resolveUserId();
             if (myUserId < 0) {
+                Log.w(TAG, "publishIdentityKeyIfStale: cannot identify this account, so the identity"
+                        + " key (" + identityFingerprint(localKey) + ") could not be checked");
+
                 return;
             }
 
@@ -2865,8 +3059,21 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
             if (localKey.equals(serverKey)) {
                 publishedPublicKey = localKey;
 
+                Log.d(TAG, "publishIdentityKeyIfStale: user " + myUserId + " - server key"
+                        + " [" + identityFingerprint(serverKey) + "] matches this device"
+                        + " [" + identityFingerprint(localKey) + "], nothing to publish");
+
                 return;
             }
+
+            // The interesting case, and the one that explains a channel staying unreadable forever:
+            // this device replaced its key pair (reset identity, cleared storage, reinstall) while the
+            // server still carries the old one. Until this POST lands, every envelope a peer seals is
+            // sealed for a key pair this device no longer owns.
+            Log.w(TAG, "publishIdentityKeyIfStale: user " + myUserId + " - server holds identity key"
+                    + " [" + identityFingerprint(serverKey) + "] but this device has"
+                    + " [" + identityFingerprint(localKey) + "]; any envelope sealed for the former"
+                    + " is unopenable here. Publishing the current key");
 
             final JSONObject body = new JSONObject();
             body.put("publicKey", localKey);
@@ -2886,8 +3093,10 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
             // only produce envelopes nobody can open.
             peerSecrets.forgetAll();
 
-            Log.i(TAG, "Published this device's identity public key; the server had held a different"
-                    + " one, so every cached peer secret was dropped");
+            Log.i(TAG, "Published identity key [" + identityFingerprint(localKey) + "] for user "
+                    + myUserId + ", replacing [" + identityFingerprint(serverKey)
+                    + "]; every cached peer secret was dropped. Peers must re-fetch this key before"
+                    + " sealing another envelope");
         } catch (final Exception e) {
             Log.w(TAG, "The identity public key check failed: " + e.getMessage());
         }
@@ -3373,6 +3582,10 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
         this.activeChannelId = -1L;
         clearHistoryCaches();
         undeliverableKeyEnvelopes.clear();
+        keyRequestSentAt.clear();
+        keyRequestCount.clear();
+        askedServerRows.clear();
+        appliedKeyOffers.clear();
         webSocketClient.disconnect();
     }
 
@@ -3527,6 +3740,12 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
 
                     byte[] plaintext = decryptChatPayload(packetChannelId, ciphertext);
                     if (plaintext == null) {
+                        // Deliberately not retried with any other key. A payload no key of this
+                        // channel opens is a message this device is not entitled to read - history
+                        // written before it was added, which a membership rotation excluded it from -
+                        // and the key-recovery handshake is no exception: a newcomer is not owed the
+                        // keys of the rotations it missed. KeyRecoveryMessage is answered only when
+                        // this device can genuinely open it, see answerKeyRecoveryRequest.
                         Log.w(TAG, "CHAT_MESSAGE could not be decrypted with the active channel key");
                         break;
                     }

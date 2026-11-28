@@ -376,12 +376,13 @@ public class CryptoManager {
                     new GCMParameterSpec(TAG_LENGTH_BITS, encryptedBytes, 0, IV_LENGTH_BYTES));
 
             // A wrong candidate key surfaces as AEADBadTagException, which callers that try several keys
-            // catch and treat as "this is not the key for this message".
+            // catch and treat as "this is not the key for this message". It is an expected outcome of
+            // a key sweep, not a fault, so it is not logged: a channel with a key history would print
+            // one warning per candidate for every sealed message, several times a minute.
             byte[] decrypted = cipher.doFinal(encryptedBytes, IV_LENGTH_BYTES, encryptedBytes.length - IV_LENGTH_BYTES);
             Log.d(TAG, "decryptPayload: Successfully decrypted payload of " + decrypted.length + " bytes");
             return decrypted;
         } catch (javax.crypto.AEADBadTagException badTag) {
-            Log.w(TAG, "decryptPayload: AEADBadTagException (wrong candidate key or corrupted ciphertext)");
             throw badTag;
         } catch (GeneralSecurityException gse) {
             Log.w(TAG, "decryptPayload: GeneralSecurityException: " + gse.getMessage());

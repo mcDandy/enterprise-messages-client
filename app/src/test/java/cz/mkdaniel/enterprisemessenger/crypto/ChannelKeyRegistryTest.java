@@ -327,6 +327,32 @@ public class ChannelKeyRegistryTest {
     }
 
     /**
+     * Verifies the per-channel epoch ignores key traffic in other channels for this case.
+     *
+     * @throws Exception if the per-channel epoch ignores key traffic in other channels operation cannot be completed.
+     */
+    @Test
+    public void perChannelEpochIgnoresOtherChannels() throws Exception {
+        // A reader caches "nothing of this channel opens that payload" against this value. If another
+        // channel rotating its key moved it too, every poll would re-sweep every key of every sealed
+        // message on screen, which is the log spam this counter exists to prevent.
+        registry.ensureChannelKey(CHANNEL);
+        registry.ensureChannelKey(7L);
+
+        final long epochOfChannel = registry.keyEpoch(CHANNEL);
+        assertEquals(epochOfChannel, registry.keyEpoch(CHANNEL));
+
+        registry.rotateChannelKey(7L);
+        assertTrue(registry.keyEpoch() > epochOfChannel);
+        assertEquals(epochOfChannel, registry.keyEpoch(CHANNEL));
+
+        // Gaining a key of THIS channel - the only thing that can open a payload it could not read -
+        // does move it.
+        assertTrue(registry.addReadableKey(CHANNEL, UUID.randomUUID(), new byte[KEY_LENGTH]));
+        assertTrue(registry.keyEpoch(CHANNEL) > epochOfChannel);
+    }
+
+    /**
      * Verifies replayed envelope of a superseded key does not downgrade the channel for this case.
      *
      * @throws Exception if the replayed envelope of a superseded key does not downgrade the channel operation cannot be completed.
