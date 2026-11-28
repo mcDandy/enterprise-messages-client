@@ -2033,6 +2033,28 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
     }
 
     /**
+     * Posts the unread notification of {@code channelId} unless that channel is the one on screen.
+     * <p>
+     * Used for every message that arrives while the user is elsewhere, including one this device
+     * cannot decrypt: an unreadable message is still unread, and a channel that goes quiet because
+     * its key went missing must not look identical to a channel nobody has written in.
+     * <p>
+     * The test is against the channel the message belongs to rather than {@code visibleChannelId}
+     * directly: asking whether the channel on screen is visible is always true while the user is in
+     * a chat, so no notification would ever be posted. Keying it to the message's own channel is
+     * what lets {@code MessagesFragment} cancel the right one when it opens.
+     *
+     * @param channelId the identifier of the channel the message belongs to
+     */
+    private void notifyChannelActivity(final long channelId) {
+        if (isChannelVisible(channelId)) {
+            return;
+        }
+
+        NotificationHelper.showChannelMessageNotification(context, channelId, null);
+    }
+
+    /**
      * Adds the listener.
      *
      * @param listener the listener to add or remove
@@ -3746,7 +3768,13 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                         // and the key-recovery handshake is no exception: a newcomer is not owed the
                         // keys of the rotations it missed. KeyRecoveryMessage is answered only when
                         // this device can genuinely open it, see answerKeyRecoveryRequest.
-                        Log.w(TAG, "CHAT_MESSAGE could not be decrypted with the active channel key");
+                        //
+                        // It is still a message that arrived, and the user has to hear about it:
+                        // without this, a channel whose key went missing looks completely silent, and
+                        // "no notifications" is indistinguishable from "nobody wrote anything".
+                        Log.w(TAG, "CHAT_MESSAGE could not be decrypted with the active channel key"
+                                + " of channel " + packetChannelId + "; notifying without content");
+                        notifyChannelActivity(packetChannelId);
                         break;
                     }
 
@@ -3781,9 +3809,7 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                     // true while the user is in a chat, so no notification was ever posted. Keying
                     // the notification to packetChannelId is what lets MessagesFragment cancel the
                     // right one when it opens that channel.
-                    if (!isChannelVisible(packetChannelId)) {
-                        NotificationHelper.showChannelMessageNotification(context, packetChannelId, null);
-                    }
+                    notifyChannelActivity(packetChannelId);
 
                     break;
 

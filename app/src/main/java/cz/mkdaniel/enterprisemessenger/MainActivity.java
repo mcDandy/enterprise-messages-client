@@ -32,6 +32,12 @@ public class MainActivity extends AppCompatActivity {
     private AppBarConfiguration mAppBarConfiguration;
 
     /**
+     * Channel a notification asked to open, kept until the navigation graph exists to take it.
+     * {@link NotificationHelper#NO_CHANNEL} when no deep link is pending.
+     */
+    private long pendingDeepLinkChannelId = NotificationHelper.NO_CHANNEL;
+
+    /**
      * Handles the create event.
      *
      * @param savedInstanceState the saved instance state to restore, or null when creating the screen for the first time
@@ -115,6 +121,12 @@ public class MainActivity extends AppCompatActivity {
 
         AccountStore accountStore = new AccountStore(this);
         ServerConnectionManager conn = ServerConnectionManager.getInstance(this);
+
+        // A cold start from a notification tap: the graph now exists, so the channel it named can
+        // finally be opened.
+        applyPendingDeepLink();
+        consumeDeepLink();
+
         conn.addListener(new ServerConnectionManager.ConnectionListener() {
             /**
              * Handles a connection-state change reported by the server manager.
@@ -241,6 +253,96 @@ public class MainActivity extends AppCompatActivity {
             return true;
         }
         return super.onOptionsItemSelected(item);
+    }
+
+    /**
+     * Resumes the deep link a notification requested. Tapping a notification while the activity is
+     * already running arrives through {@code onNewIntent} rather than {@code onCreate}, and the
+     * graph is only reachable once the NavHostFragment exists, so the target is held and applied
+     * here as well as from {@code onCreate}.
+     */
+    @Override
+    protected void onNewIntent(android.content.Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        consumeDeepLink();
+    }
+
+    /**
+     * Navigates to the channel a notification named, and clears the request.
+     * <p>
+     * The channel id alone is enough: {@code roomId} is its string form, and {@code MessagesFragment}
+     * reads the channel key from the sealed registry by id, so nothing secret travels in the intent.
+     * The virtual server is not known here, so {@code serverId} is left at its default and the chat
+     * screen opens without one - it only selects which server the user came from.
+     */
+    private void consumeDeepLink() {
+        final android.content.Intent intent = getIntent();
+
+        if (intent == null || !intent.hasExtra(NotificationHelper.EXTRA_CHANNEL_ID)) {
+            return;
+        }
+
+        final long channelId = intent.getLongExtra(
+                NotificationHelper.EXTRA_CHANNEL_ID, NotificationHelper.NO_CHANNEL);
+
+        // Consumed either way: leaving it set would re-open the same chat over and over.
+        intent.removeExtra(NotificationHelper.EXTRA_CHANNEL_ID);
+        intent.removeExtra(NotificationHelper.EXTRA_CHANNEL_NAME);
+
+        if (channelId < 0) {
+            return;
+        }
+
+        final NavHostFragment navHostFragment = (NavHostFragment) getSupportFragmentManager()
+                .findFragmentById(R.id.nav_host_fragment_content_main);
+
+        if (navHostFragment == null) {
+            // The graph is not up yet (a cold start from a notification). onCreate applies the link
+            // once it is, so the request is kept rather than dropped.
+            pendingDeepLinkChannelId = channelId;
+
+            return;
+        }
+
+        final NavController navController = navHostFragment.getNavController();
+
+        // A deep link replaces the whole back stack rather than pushing onto wherever the user
+        // happens to be, so the back button leaves the app instead of walking through unrelated
+        // screens he never visited.
+        final Bundle args = new Bundle();
+        args.putString("roomId", String.valueOf(channelId));
+        args.putString("roomName", intent.getStringExtra(NotificationHelper.EXTRA_CHANNEL_NAME) != null
+                ? intent.getStringExtra(NotificationHelper.EXTRA_CHANNEL_NAME)
+                : "Channel #" + channelId);
+
+        navController.navigate(R.id.nav_messages, args,
+                new androidx.navigation.NavOptions.Builder()
+                        .setPopUpTo(R.id.nav_transform, true)
+                        .build());
+
+        pendingDeepLinkChannelId = NotificationHelper.NO_CHANNEL;
+    }
+
+    /**
+     * Applies a deep link that arrived before the navigation graph existed, which is the cold-start
+     * case: the process was launched by the notification tap, so {@code onCreate} has to retry once
+     * the graph is there.
+     */
+    private void applyPendingDeepLink() {
+        if (pendingDeepLinkChannelId < 0) {
+            return;
+        }
+
+        final android.content.Intent intent = getIntent();
+
+        if (intent == null) {
+            return;
+        }
+
+        intent.putExtra(NotificationHelper.EXTRA_CHANNEL_ID, pendingDeepLinkChannelId);
+        pendingDeepLinkChannelId = NotificationHelper.NO_CHANNEL;
+        consumeDeepLink();
     }
 
     /**
