@@ -3,6 +3,8 @@
 
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING"/>
     <!--
         Android 17 (targetSdk 37) enforces the Local Network Permission: opening a TCP socket to a
         LAN address such as 192.168.x.x is blocked by default and every connect() silently times out
@@ -38,6 +40,11 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+
+        <service
+                android:name=".net.MessengerForegroundService"
+                android:foregroundServiceType="remoteMessaging"
+                android:exported="false"/>
 
     </application>
 </manifest>

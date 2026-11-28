@@ -132,6 +132,7 @@ public class LoginFragment extends Fragment {
                             }
                         });
 
+                        cz.mkdaniel.enterprisemessenger.net.MessengerForegroundService.start(requireContext());
                         connectionManager.connect();
                         NavOptions navOptions = new NavOptions.Builder()
                                 .setPopUpTo(R.id.nav_login, true)

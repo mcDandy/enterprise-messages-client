@@ -200,6 +200,7 @@ public class SettingsFragment extends Fragment {
             // channel key in memory, and the next connect() would resume the session that was just
             // ended.
             ServerConnectionManager.getInstance(requireContext()).clearSessionState();
+            cz.mkdaniel.enterprisemessenger.net.MessengerForegroundService.stop(requireContext());
             NavController navController = NavHostFragment.findNavController(this);
             NavOptions navOptions = new NavOptions.Builder()
                     .setPopUpTo(R.id.nav_transform, true)

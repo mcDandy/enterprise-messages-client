@@ -122,6 +122,10 @@ public class MainActivity extends AppCompatActivity {
         AccountStore accountStore = new AccountStore(this);
         ServerConnectionManager conn = ServerConnectionManager.getInstance(this);
 
+        if (accountStore.isLoggedIn()) {
+            cz.mkdaniel.enterprisemessenger.net.MessengerForegroundService.start(this);
+        }
+
         // A cold start from a notification tap: the graph now exists, so the channel it named can
         // finally be opened.
         applyPendingDeepLink();
