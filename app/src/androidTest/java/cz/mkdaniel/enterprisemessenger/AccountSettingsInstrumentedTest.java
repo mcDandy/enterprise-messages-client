@@ -8,9 +8,11 @@ import org.junit.runner.RunWith;
 
 import static androidx.test.espresso.Espresso.onView;
 import static androidx.test.espresso.action.ViewActions.click;
+import static androidx.test.espresso.action.ViewActions.closeSoftKeyboard;
 import static androidx.test.espresso.action.ViewActions.replaceText;
 import static androidx.test.espresso.assertion.ViewAssertions.matches;
 import static androidx.test.espresso.matcher.ViewMatchers.isDisplayed;
+import static androidx.test.espresso.matcher.ViewMatchers.withHint;
 import static androidx.test.espresso.matcher.ViewMatchers.withId;
 import static androidx.test.espresso.matcher.ViewMatchers.withText;
 
@@ -32,8 +34,9 @@ public class AccountSettingsInstrumentedTest extends BaseInstrumentedTest {
 
         String displayName = "Test display " + System.currentTimeMillis();
         onView(withId(R.id.button_edit_display_name)).perform(click());
-        replaceInto(R.id.edittext_name, displayName);
-        onView(withText(R.string.action_save)).perform(click());
+        onView(withHint(R.string.hint_display_name))
+                .perform(click(), replaceText(displayName), closeSoftKeyboard());
+        onView(withText(android.R.string.ok)).perform(click());
         onView(withText(displayName)).check(matches(isDisplayed()));
     }
 

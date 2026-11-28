@@ -6,11 +6,6 @@ import androidx.test.filters.LargeTest;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import static androidx.test.espresso.Espresso.onView;
-import static androidx.test.espresso.assertion.ViewAssertions.matches;
-import static androidx.test.espresso.matcher.ViewMatchers.isDisplayed;
-import static androidx.test.espresso.matcher.ViewMatchers.withText;
-
 /**
  * Tests message composition and display in a channel.
  */
@@ -29,6 +24,6 @@ public class MessagingInstrumentedTest extends BaseInstrumentedTest {
 
         String message = "Instrumented message " + System.currentTimeMillis();
         sendMessage(message);
-        onView(withText(message)).check(matches(isDisplayed()));
+        waitForMessage(message);
     }
 }

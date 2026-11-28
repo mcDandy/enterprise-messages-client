@@ -2,6 +2,7 @@ package cz.mkdaniel.enterprisemessenger;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.LargeTest;
+import androidx.test.platform.app.InstrumentationRegistry;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -13,6 +14,7 @@ import static androidx.test.espresso.action.ViewActions.longClick;
 import static androidx.test.espresso.action.ViewActions.replaceText;
 import static androidx.test.espresso.assertion.ViewAssertions.matches;
 import static androidx.test.espresso.matcher.ViewMatchers.isDisplayed;
+import static androidx.test.espresso.matcher.ViewMatchers.hasErrorText;
 import static androidx.test.espresso.matcher.ViewMatchers.withHint;
 import static androidx.test.espresso.matcher.ViewMatchers.withId;
 import static androidx.test.espresso.matcher.ViewMatchers.withText;
@@ -34,6 +36,24 @@ public class ChannelManagementInstrumentedTest extends BaseInstrumentedTest {
 
         String channelName = createUniqueChannel();
         onView(withText(channelName)).check(matches(isDisplayed()));
+    }
+
+    /**
+     * Keeps the name dialog open and shows validation when a channel name is empty.
+     */
+    @Test
+    public void empty_channel_name_is_rejected() {
+        loginIfNeeded();
+        openFirstServer();
+        onView(withId(R.id.fab_add_channel)).perform(click());
+
+        onView(withText(R.string.action_add)).perform(click());
+
+        String error = InstrumentationRegistry.getInstrumentation().getTargetContext()
+                .getString(R.string.error_empty_fields);
+        onView(withId(R.id.edittext_name)).check(matches(hasErrorText(error)));
+        onView(withId(R.id.edittext_name)).check(matches(isDisplayed()));
+        onView(withText(R.string.action_cancel)).perform(click());
     }
 
     /**

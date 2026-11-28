@@ -5,10 +5,8 @@
 echo "starting automatic emulator testing for Android"
 
 # setup ANDROID_HOME
-#export ANDROID_HOME="~/Android/Sdk" # setup ANDROID_SDK_ROOT
-#export ANDROID_SDK_ROOT=$ANDROID_HOME
+# setup ANDROID_SDK_ROOT
 # setup adb path
-#~/Library/Android/sdk/platform-tools:~/Library/Android/sdk/cmdline-tools/latest/bin:
 echo "setup ENV"
 export ANDROID_HOME=./Android/Sdk
 export ANDROID_SDK_ROOT=$ANDROID_HOME
@@ -20,6 +18,9 @@ test_package="cz.mkdaniel.enterprisemessenger.test"
 test_runner="androidx.test.runner.AndroidJUnitRunner"
 test_component="${test_package}/${test_runner}"
 script_status=0
+
+echo "preparing gradlew"
+chmod 0766 gradlew
 
 run_instrumented_test() {
     local class_name="$1"
@@ -35,14 +36,47 @@ run_instrumented_test() {
         "$test_component"
 }
 
+if [[ $1 == "goal:test:all" ]];
+then
+    echo "running all JVM unit and integration tests (excluding instrumentation tests)"
+    ./gradlew :app:testDebugUnitTest --rerun-tasks
+    test_status=$?
+
+    echo "reverting gradlew"
+    chmod 0666 gradlew
+
+    exit "$test_status"
+fi
+
+if [[ $1 == "goal:build:javadocs" ]];
+then
+    echo "generating application JavaDocs"
+    ./gradlew :app:generateJavadocs
+    javadoc_status=$?
+
+    echo "reverting gradlew"
+    chmod 0666 gradlew
+
+    exit "$javadoc_status"
+fi
+
+if [[ $1 == "goal:uninstallAll" ]];
+then
+    echo "uninstalling the application from all connected devices"
+    ./gradlew uninstallAll
+    uninstall_status=$?
+
+    echo "reverting gradlew"
+    chmod 0666 gradlew
+
+    exit "$uninstall_status"
+fi
+
 echo "verify tools"
 $android --version
 $adb --version
 
-echo "preparing gradlew"
-chmod 0766 gradlew
-
-if [[ $1 == "gradleTasks" ]];
+if [[ $1 == "goal:list:tasks" ]];
 then
     echo "listing gradlew tasks"
     ./gradlew tasks
@@ -53,15 +87,13 @@ then
     exit
 fi
 
-#if [[ $1 == "emus" ]];
-#then
+# setum emus
 echo "starting 2 emulators"
 
 $android emulator start small_phone
 $android emulator start medium_phone
-#fi
 
-if [[ $1 == "gradleInstall" ]];
+if [[ $1 == "goal:build" ]];
 then
     echo "building, installing, and testing the appliction code"
 
@@ -69,7 +101,7 @@ then
     ./gradlew installDebugAndroidTest
 fi
 
-if [[ $1 == "androidTests" ]];
+if [[ $1 == "goal:test:android" ]];
 then
     echo "launching androidTests"
 
@@ -101,6 +133,10 @@ case "$1" in
         run_instrumented_test "ServerManagementInstrumentedTest" "create_server_success" "$2" ||
             script_status=1
         ;;
+    "goal:test:emptyServerName")
+        run_instrumented_test "ServerManagementInstrumentedTest" "empty_server_name_is_rejected" "$2" ||
+            script_status=1
+        ;;
     "goal:test:createChannel")
         run_instrumented_test "ChannelManagementInstrumentedTest" "create_channel_success" "$2" ||
             script_status=1
@@ -109,12 +145,28 @@ case "$1" in
         run_instrumented_test "ChannelManagementInstrumentedTest" "add_member_to_channel_success" "$2" ||
             script_status=1
         ;;
+    "goal:test:emptyChannelName")
+        run_instrumented_test "ChannelManagementInstrumentedTest" "empty_channel_name_is_rejected" "$2" ||
+            script_status=1
+        ;;
     "goal:test:changeDisplayName")
         run_instrumented_test "AccountSettingsInstrumentedTest" "change_display_name_success" "$2" ||
             script_status=1
         ;;
     "goal:test:logout")
         run_instrumented_test "AccountSettingsInstrumentedTest" "logout_success" "$2" ||
+            script_status=1
+        ;;
+    "goal:test:settingsLoggedOut")
+        run_instrumented_test "SettingsFragmentInstrumentedTest" "loggedOutSettingsHidesCachedProfileValues" "$2" ||
+            script_status=1
+        ;;
+    "goal:test:settingsEditNameDialog")
+        run_instrumented_test "SettingsFragmentInstrumentedTest" "displayNameDialogCanBeCancelledWithoutSubmitting" "$2" ||
+            script_status=1
+        ;;
+    "goal:test:settingsIdentityResetCancel")
+        run_instrumented_test "SettingsFragmentInstrumentedTest" "identityResetRequiresConfirmationAndCanBeCancelled" "$2" ||
             script_status=1
         ;;
     "goal:test:androidStorageLegacyType")
@@ -145,15 +197,19 @@ case "$1" in
         run_instrumented_test "LocalNetworkPermissionInstrumentedTest" "treatsHostnamesConservativelyButIgnoresBlankInput" "$2" ||
             script_status=1
         ;;
+    "goal:test:cryptoKeyAgreement")
+        run_instrumented_test "CryptoManagerKeyAgreementInstrumentedTest" "derivesStableSecretFromAValidPeerPublicKey" "$2" ||
+            script_status=1
+        ;;
+    "goal:test:cryptoRejectsInvalidPeerKey")
+        run_instrumented_test "CryptoManagerKeyAgreementInstrumentedTest" "rejectsEmptyAndMalformedPeerPublicKeys" "$2" ||
+            script_status=1
+        ;;
 esac
 
-if [[ $1 == "goal:test:multi" ]];
+if [[ $1 == "goal:test:e2e-send" ]];
 then
     echo "launching multi-emulator tests"
-
-    #$adb -s emulator-5554 shell am instrument -w -e class cz.mkdaniel.enterprisemessenger.TwoEmulatorMessageFlowTest#twoEmulatorMessageFlow -e role sender -e runId run-001 -e username sender_test -e password test-password -e serverName "E2E Test Server" -e channelName "e2e-test" "$test_component"
-
-    #$adb -s emulator-5556 shell am instrument -w -e class cz.mkdaniel.enterprisemessenger.TwoEmulatorMessageFlowTest#twoEmulatorMessageFlow -e role receiver -e runId run-001 -e username receiver_test -e password test-password -e serverName "E2E Test Server" -e channelName "e2e-test" "$test_component"
 
     ./gradlew installDebug installDebugAndroidTest
 
@@ -189,30 +245,26 @@ fi
 if [[ $1 == "goal:test:keyRotation" ]];
 then
     echo "launching the two-emulator channel key rotation test"
+    run_id="key-rotation-$(date +%s%N)"
 
     ./gradlew installDebug installDebugAndroidTest
 
     $adb -s emulator-5554 shell am instrument -w \
 	-e class cz.mkdaniel.enterprisemessenger.ChannelKeyRotationTest#channelKeyRotationAfterAddAndRemove \
 	-e role administrator \
-	-e runId key-rotation-001 \
+	-e runId "$run_id" \
 	-e username android_user2 \
 	-e password secret \
-	-e serverName "test_servver" \
-	-e channelName "test" \
-	-e memberUserId 2 \
+	-e memberUserId 3 \
 	"$test_component" &
     administrator_pid=$!
 
     $adb -s emulator-5556 shell am instrument -w \
 	-e class cz.mkdaniel.enterprisemessenger.ChannelKeyRotationTest#channelKeyRotationAfterAddAndRemove \
 	-e role member \
-	-e runId key-rotation-001 \
+	-e runId "$run_id" \
 	-e username android_user3 \
 	-e password secret \
-	-e serverName "test_servver" \
-	-e channelName "test" \
-	-e memberUserId 2 \
 	"$test_component" &
 
     member_pid=$!
@@ -227,16 +279,14 @@ then
     fi
 fi
 
-if [[ $1 == "logcats" ]];
+if [[ $1 == "goal:logcats:term" ]];
 then
     TERM_EMU=$2
 
     echo "starting logcats with $TERM_EMU as background jobs"
 
-    #$TERM_EMU -e bash -c 'export ANDROID_HOME=./Android/Sdk; export ANDROID_SDK_ROOT=$ANDROID_HOME; ./Android/Sdk/platform-tools/adb -s emulator-5554 logcat *:S WebSocketClient:* CryptoManager:* ServerConnectionManager:* -T 1' &
-    #$TERM_EMU -e bash -c 'pwd; ping ::1' &
-    #$TERM_EMU -e bash -c "pwd; ping ::1" &
-    #$TERM_EMU -e bash -c 'export ANDROID_HOME=./Android/Sdk; export ANDROID_SDK_ROOT=$ANDROID_HOME; ./Android/Sdk/platform-tools/adb -s emulator-5556 logcat *:S WebSocketClient:* CryptoManager:* ServerConnectionManager:* -T 1' &
+    $TERM_EMU -e bash -c 'export ANDROID_HOME=./Android/Sdk; export ANDROID_SDK_ROOT=$ANDROID_HOME; ./Android/Sdk/platform-tools/adb -s emulator-5554 logcat *:S WebSocketClient:* CryptoManager:* ServerConnectionManager:* -T 1' &
+    $TERM_EMU -e bash -c 'export ANDROID_HOME=./Android/Sdk; export ANDROID_SDK_ROOT=$ANDROID_HOME; ./Android/Sdk/platform-tools/adb -s emulator-5556 logcat *:S WebSocketClient:* CryptoManager:* ServerConnectionManager:* -T 1' &
 fi
 
 if [[ $1 == "goal:logcat:create:emu1" ]];
@@ -252,8 +302,7 @@ fi
 echo "reverting gradlew"
 chmod 0666 gradlew
 
-#if [[ $2 == "destroyEmus" ]];
-if [[ $2 == "goal:emu:destroy" ]];
+if [[ $1 == "goal:emu:destroy" ]];
 then
     echo "attempting to close 2 emulators"
 
