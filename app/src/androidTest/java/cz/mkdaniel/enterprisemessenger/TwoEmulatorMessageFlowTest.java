@@ -6,11 +6,6 @@ import androidx.test.filters.LargeTest;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
-import static androidx.test.espresso.Espresso.onView;
-import static androidx.test.espresso.assertion.ViewAssertions.matches;
-import static androidx.test.espresso.matcher.ViewMatchers.isDisplayed;
-import static androidx.test.espresso.matcher.ViewMatchers.withText;
-
 /**
  * Two-emulator tests for exchanging ordinary channel messages.
  */
@@ -34,10 +29,10 @@ public class TwoEmulatorMessageFlowTest extends BaseInstrumentedTest {
         if ("sender".equals(role)) {
             waitForMessage(readyMessage);
             sendMessage(message);
-            onView(withText(message)).check(matches(isDisplayed()));
+            waitForMessage(message);
         } else if ("receiver".equals(role)) {
             sendMessage(readyMessage);
-            onView(withText(readyMessage)).check(matches(isDisplayed()));
+            waitForMessage(readyMessage);
             waitForMessage(message);
         } else {
             throw new AssertionError("role must be 'sender' or 'receiver', got: " + role);
