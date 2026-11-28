@@ -1457,6 +1457,12 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                     return;
                 }
 
+                try {
+                    channelKeys.ensureChannelKey(channelId);
+                } catch (final Exception e) {
+                    Log.w(TAG, "Could not generate initial key for newly created channel " + channelId, e);
+                }
+
                 final String channelIdText = String.format(Locale.US, "%d", channelId);
                 final String channelName = created.optString("name", trimmedName);
 
