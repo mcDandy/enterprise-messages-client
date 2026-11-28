@@ -44,10 +44,15 @@ android {
 tasks.register('generateJavadocs', Javadoc) {
     group = 'documentation'
     description = 'Generates JavaDoc for the main application source.'
+    dependsOn 'generateDebugRFile'
     source android.sourceSets.main.java.srcDirs
     classpath = files(
             androidComponents.sdkComponents.bootClasspath,
-            configurations.debugCompileClasspath
+            configurations.debugCompileClasspath,
+            configurations.debugRuntimeClasspath,
+            fileTree("$buildDir/intermediates") {
+                include '**/R.jar'
+            }
     )
     destinationDir = layout.buildDirectory.dir('docs/javadoc').get().asFile
     options.encoding = 'UTF-8'
