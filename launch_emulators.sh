@@ -264,7 +264,7 @@ then
 	-e password secret \
 	-e serverName "test_servver" \
 	-e channelName "test" \
-	-e memberUserId 2 \
+	-e memberUserId 3 \
 	"$test_component" &
     administrator_pid=$!
 

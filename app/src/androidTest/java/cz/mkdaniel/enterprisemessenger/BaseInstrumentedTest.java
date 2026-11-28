@@ -248,7 +248,7 @@ public abstract class BaseInstrumentedTest {
      * @param text replacement text
      */
     protected void replaceInto(int viewId, String text) {
-        onView(withId(viewId)).perform(replaceText(text), closeSoftKeyboard());
+        onView(withId(viewId)).perform(click(), replaceText(text), closeSoftKeyboard());
     }
 
     /**
