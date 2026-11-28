@@ -6,10 +6,13 @@ import androidx.test.espresso.NoMatchingRootException;
 import androidx.test.espresso.NoMatchingViewException;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.LargeTest;
+import androidx.test.platform.app.InstrumentationRegistry;
 
 import org.junit.After;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+
+import cz.mkdaniel.enterprisemessenger.net.ServerConnectionManager;
 
 import static androidx.test.espresso.Espresso.onView;
 import static androidx.test.espresso.Espresso.pressBack;
@@ -178,6 +181,20 @@ public class ChannelKeyRotationTest extends BaseInstrumentedTest {
         onView(withId(R.id.toolbar))
                 .check(matches(hasDescendant(withText(channelName))));
         waitForViewDisplayed(R.id.recyclerview_messages);
+        waitForWebSocketConnection();
+    }
+
+    private void waitForWebSocketConnection() {
+        ServerConnectionManager manager = ServerConnectionManager.getInstance(
+                InstrumentationRegistry.getInstrumentation().getTargetContext());
+        long deadline = SystemClock.elapsedRealtime() + 30_000L;
+
+        while (!manager.isConnected() && SystemClock.elapsedRealtime() < deadline) {
+            SystemClock.sleep(250L);
+        }
+        if (!manager.isConnected()) {
+            throw new AssertionError("WebSocket did not connect before the test message was sent");
+        }
     }
 
     private void waitForTextInRecyclerView(int recyclerViewId, String text) {
