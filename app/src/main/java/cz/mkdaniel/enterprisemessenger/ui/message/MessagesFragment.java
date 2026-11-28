@@ -1197,12 +1197,20 @@ public class MessagesFragment extends Fragment implements ServerConnectionManage
                                 : R.string.message_status_unsent;
                 sentHolder.binding.textMessageStatus.setVisibility(View.VISIBLE);
                 sentHolder.binding.textMessageStatus.setText(statusText);
+
+                // The delivered description is a plurals entry, and R.plurals and R.string are
+                // separate resource types whose integer ids overlap. Handing a plurals id to
+                // getString() looks up the wrong type and throws Resources.NotFoundException, which
+                // crashed the whole list on the first delivered row. getQuantityString() is the only
+                // correct accessor for a plurals resource.
                 sentHolder.binding.textMessageStatus.setContentDescription(
-                        context.getString(recipients > 0
-                                ? R.plurals.message_status_delivered_description
-                                : accepted ? R.string.message_status_sent_description
-                                        : R.string.message_status_unsent_description,
-                                recipients));
+                        recipients > 0
+                                ? context.getResources().getQuantityString(
+                                        R.plurals.message_status_delivered_description,
+                                        recipients, recipients)
+                                : context.getString(accepted
+                                        ? R.string.message_status_sent_description
+                                        : R.string.message_status_unsent_description));
 
                 // Long-pressing the bubble asks the server who has it. Set on every bind because
                 // rows are recycled and the lambda captures this row's message; the bubble itself
