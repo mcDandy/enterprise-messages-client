@@ -574,7 +574,6 @@ public class MessagesFragment extends Fragment implements ServerConnectionManage
         Message sent = new Message(messageId, text, "You", System.currentTimeMillis(), true);
         List<Message> updated = new ArrayList<>(adapter.getCurrentList());
         updated.add(sent);
-        adapter.submitList(updated);
         scrollToLatest(updated.size() - 1);
 
         // The server queues the encrypted message for other channel members, not back to the sender.
@@ -621,7 +620,6 @@ public class MessagesFragment extends Fragment implements ServerConnectionManage
         }
         List<Message> updated = new ArrayList<>(adapter.getCurrentList());
         updated.add(message);
-        adapter.submitList(updated);
         scrollToLatest(updated.size() - 1);
         sendReadReceiptForLatest();
     }
