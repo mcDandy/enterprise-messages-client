@@ -41,6 +41,22 @@ android {
     }
 }
 
+def debugJavaCompile = tasks.named('compileDebugJavaWithJavac')
+
+tasks.register('generateJavadocs', Javadoc) {
+    group = 'documentation'
+    description = 'Generates JavaDoc for the main application source.'
+    dependsOn debugJavaCompile
+    source android.sourceSets.main.java.srcDirs
+    classpath = files(
+            debugJavaCompile.map { it.classpath },
+            debugJavaCompile.map { it.destinationDirectory }
+    )
+    destinationDir = layout.buildDirectory.dir('docs/javadoc').get().asFile
+    options.encoding = 'UTF-8'
+    options.addBooleanOption('Xdoclint:none', true)
+}
+
 //https://developer.android.com/jetpack/androidx/releases/test
 dependencies {
     implementation libs.appcompat

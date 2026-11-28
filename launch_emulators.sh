@@ -50,6 +50,18 @@ then
     exit "$test_status"
 fi
 
+if [[ $1 == "goal:build:javadocs" ]];
+then
+    echo "generating application JavaDocs"
+    ./gradlew :app:generateJavadocs
+    javadoc_status=$?
+
+    echo "reverting gradlew"
+    chmod 0666 gradlew
+
+    exit "$javadoc_status"
+fi
+
 echo "verify tools"
 $android --version
 $adb --version
