@@ -41,16 +41,13 @@ android {
     }
 }
 
-def debugJavaCompile = tasks.named('compileDebugJavaWithJavac')
-
 tasks.register('generateJavadocs', Javadoc) {
     group = 'documentation'
     description = 'Generates JavaDoc for the main application source.'
-    dependsOn debugJavaCompile
     source android.sourceSets.main.java.srcDirs
     classpath = files(
-            debugJavaCompile.map { it.classpath },
-            debugJavaCompile.map { it.destinationDirectory }
+            android.bootClasspath,
+            configurations.debugCompileClasspath
     )
     destinationDir = layout.buildDirectory.dir('docs/javadoc').get().asFile
     options.encoding = 'UTF-8'
