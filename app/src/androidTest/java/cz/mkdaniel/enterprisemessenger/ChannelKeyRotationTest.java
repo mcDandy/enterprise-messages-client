@@ -73,7 +73,7 @@ public class ChannelKeyRotationTest extends BaseInstrumentedTest {
         }
 
         if ("administrator".equals(role)) {
-            openRotationTestChannel();
+            openRotationChannelInRooms();
             sendMessage(postAddMarker);
             waitForMessage(postAddMarker);
             waitForMessage(memberReceiptMarker);
@@ -155,14 +155,6 @@ public class ChannelKeyRotationTest extends BaseInstrumentedTest {
                 .perform(click(), replaceText(memberUserId), closeSoftKeyboard());
         onView(withText(R.string.action_add)).perform(click());
         onView(withText(R.string.channel_member_added)).check(matches(isDisplayed()));
-
-        pressBack();
-    }
-
-    private void openRotationTestChannel() {
-        waitForTextInRecyclerView(R.id.recyclerview_transform, serverName);
-        openRotationTestServer();
-        openRotationChannelInRooms();
     }
 
     private void openRotationTestServer() {
