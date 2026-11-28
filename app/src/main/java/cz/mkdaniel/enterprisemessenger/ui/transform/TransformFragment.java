@@ -47,6 +47,16 @@ public class TransformFragment extends Fragment {
 
     private FragmentTransformBinding binding;
     private TransformViewModel transformViewModel;
+    private final android.os.Handler pollHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable pollRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (transformViewModel != null && isResumed()) {
+                transformViewModel.loadServers();
+            }
+            pollHandler.postDelayed(this, 3_000L);
+        }
+    };
 
     /**
      * Handles the create view event.
@@ -461,6 +471,16 @@ public class TransformFragment extends Fragment {
         if (transformViewModel != null) {
             transformViewModel.loadServers();
         }
+        pollHandler.postDelayed(pollRunnable, 3_000L);
+    }
+
+    /**
+     * Handles the pause event.
+     */
+    @Override
+    public void onPause() {
+        super.onPause();
+        pollHandler.removeCallbacks(pollRunnable);
     }
 
     /**
@@ -470,6 +490,7 @@ public class TransformFragment extends Fragment {
     @Override
     public void onDestroyView() {
         super.onDestroyView();
+        pollHandler.removeCallbacks(pollRunnable);
         binding = null;
     }
 

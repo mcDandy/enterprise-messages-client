@@ -47,6 +47,16 @@ public class RoomsFragment extends Fragment {
 
     private long serverId;
     private boolean isAdminServer;
+    private final android.os.Handler pollHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable pollRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (isResumed()) {
+                loadChannels();
+            }
+            pollHandler.postDelayed(this, 3_000L);
+        }
+    };
 
     /**
      * Handles the create view event.
@@ -436,12 +446,33 @@ public class RoomsFragment extends Fragment {
     }
 
     /**
+     * Handles the resume event.
+     *
+     */
+    @Override
+    public void onResume() {
+        super.onResume();
+        loadChannels();
+        pollHandler.postDelayed(pollRunnable, 3_000L);
+    }
+
+    /**
+     * Handles the pause event.
+     */
+    @Override
+    public void onPause() {
+        super.onPause();
+        pollHandler.removeCallbacks(pollRunnable);
+    }
+
+    /**
      * Handles the destroy view event.
      *
      */
     @Override
     public void onDestroyView() {
         super.onDestroyView();
+        pollHandler.removeCallbacks(pollRunnable);
         binding = null;
         adapter = null;
     }
