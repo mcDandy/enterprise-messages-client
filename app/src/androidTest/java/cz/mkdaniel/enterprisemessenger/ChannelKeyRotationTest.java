@@ -167,12 +167,10 @@ public class ChannelKeyRotationTest extends BaseInstrumentedTest {
 
     private void openRotationChannelInRooms() {
         waitForTextInRecyclerView(R.id.recyclerview_rooms, channelName);
-        onView(withId(R.id.recyclerview_rooms))
-                .perform(androidx.test.espresso.contrib.RecyclerViewActions.actionOnItem(
-                        hasDescendant(withText(channelName)), click()));
+        onView(withText(channelName)).perform(click());
+        waitForViewDisplayed(R.id.recyclerview_messages);
         onView(withId(R.id.toolbar))
                 .check(matches(hasDescendant(withText(channelName))));
-        waitForViewDisplayed(R.id.recyclerview_messages);
         waitForWebSocketConnection();
     }
 
