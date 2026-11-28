@@ -144,8 +144,10 @@ public abstract class BaseInstrumentedTest {
         if (isViewDisplayed(R.id.button_login)) {
             replaceInto(R.id.edittext_username,
                     argumentOrDefault("username", DEFAULT_USERNAME));
-            replaceInto(R.id.edittext_password,
-                    argumentOrDefault("password", DEFAULT_PASSWORD));
+            String password = argumentOrDefault("password", DEFAULT_PASSWORD);
+            onView(withId(R.id.edittext_password))
+                    .perform(replaceText(password))
+                    .check(matches(withText(password)));
             onView(withId(R.id.button_login)).perform(click());
         }
         waitForViewDisplayed(R.id.recyclerview_transform);
