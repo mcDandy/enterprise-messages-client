@@ -6,6 +6,7 @@ import androidx.test.espresso.NoMatchingRootException;
 import androidx.test.espresso.NoMatchingViewException;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.LargeTest;
+import androidx.test.platform.app.InstrumentationRegistry;
 
 import org.junit.After;
 import org.junit.Test;
@@ -149,7 +150,7 @@ public class ChannelKeyRotationTest extends BaseInstrumentedTest {
         onView(withHint(R.string.hint_member_user_id))
                 .perform(click(), replaceText(memberUserId), closeSoftKeyboard());
         onView(withText(R.string.action_add)).perform(click());
-        onView(withText(R.string.member_added)).check(matches(isDisplayed()));
+        waitForServerMember(memberUserId);
 
         onView(withText(serverName)).perform(click());
         onView(withId(R.id.fab_add_channel)).perform(click());
@@ -157,6 +158,48 @@ public class ChannelKeyRotationTest extends BaseInstrumentedTest {
         onView(withText(R.string.action_add)).perform(click());
         waitForTextInRecyclerView(R.id.recyclerview_rooms, channelName);
         pressBack();
+    }
+
+    private void waitForServerMember(String memberUserId) {
+        String memberLabel = "User ID: " + memberUserId + " (MEMBER)";
+        String adminPanelTitle = InstrumentationRegistry.getInstrumentation()
+                .getTargetContext().getString(R.string.dialog_admin_panel_title, serverName);
+        long deadline = SystemClock.elapsedRealtime() + 30_000L;
+
+        while (SystemClock.elapsedRealtime() < deadline) {
+            onView(withText(serverName)).perform(longClick());
+            onView(withText(R.string.action_admin_panel)).perform(click());
+            if (!waitForTextInWindow(adminPanelTitle, deadline)) {
+                throw new AssertionError("Server admin panel did not load: " + adminPanelTitle);
+            }
+            if (isTextDisplayed(memberLabel)) {
+                pressBack();
+                return;
+            }
+            pressBack();
+            SystemClock.sleep(500L);
+        }
+
+        throw new AssertionError("Server member did not appear in the admin panel: " + memberLabel);
+    }
+
+    private boolean waitForTextInWindow(String text, long deadline) {
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (isTextDisplayed(text)) {
+                return true;
+            }
+            SystemClock.sleep(250L);
+        }
+        return isTextDisplayed(text);
+    }
+
+    private boolean isTextDisplayed(String text) {
+        try {
+            onView(withText(text)).check(matches(isDisplayed()));
+            return true;
+        } catch (NoMatchingViewException | AssertionError absent) {
+            return false;
+        }
     }
 
     private void openRotationTestChannel() {
