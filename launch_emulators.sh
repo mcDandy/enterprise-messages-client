@@ -125,6 +125,10 @@ case "$1" in
         run_instrumented_test "ServerManagementInstrumentedTest" "create_server_success" "$2" ||
             script_status=1
         ;;
+    "goal:test:emptyServerName")
+        run_instrumented_test "ServerManagementInstrumentedTest" "empty_server_name_is_rejected" "$2" ||
+            script_status=1
+        ;;
     "goal:test:createChannel")
         run_instrumented_test "ChannelManagementInstrumentedTest" "create_channel_success" "$2" ||
             script_status=1
@@ -133,12 +137,28 @@ case "$1" in
         run_instrumented_test "ChannelManagementInstrumentedTest" "add_member_to_channel_success" "$2" ||
             script_status=1
         ;;
+    "goal:test:emptyChannelName")
+        run_instrumented_test "ChannelManagementInstrumentedTest" "empty_channel_name_is_rejected" "$2" ||
+            script_status=1
+        ;;
     "goal:test:changeDisplayName")
         run_instrumented_test "AccountSettingsInstrumentedTest" "change_display_name_success" "$2" ||
             script_status=1
         ;;
     "goal:test:logout")
         run_instrumented_test "AccountSettingsInstrumentedTest" "logout_success" "$2" ||
+            script_status=1
+        ;;
+    "goal:test:settingsLoggedOut")
+        run_instrumented_test "SettingsFragmentInstrumentedTest" "loggedOutSettingsHidesCachedProfileValues" "$2" ||
+            script_status=1
+        ;;
+    "goal:test:settingsEditNameDialog")
+        run_instrumented_test "SettingsFragmentInstrumentedTest" "displayNameDialogCanBeCancelledWithoutSubmitting" "$2" ||
+            script_status=1
+        ;;
+    "goal:test:settingsIdentityResetCancel")
+        run_instrumented_test "SettingsFragmentInstrumentedTest" "identityResetRequiresConfirmationAndCanBeCancelled" "$2" ||
             script_status=1
         ;;
     "goal:test:androidStorageLegacyType")
@@ -167,6 +187,14 @@ case "$1" in
         ;;
     "goal:test:networkHostnamePermission")
         run_instrumented_test "LocalNetworkPermissionInstrumentedTest" "treatsHostnamesConservativelyButIgnoresBlankInput" "$2" ||
+            script_status=1
+        ;;
+    "goal:test:cryptoKeyAgreement")
+        run_instrumented_test "CryptoManagerKeyAgreementInstrumentedTest" "derivesStableSecretFromAValidPeerPublicKey" "$2" ||
+            script_status=1
+        ;;
+    "goal:test:cryptoRejectsInvalidPeerKey")
+        run_instrumented_test "CryptoManagerKeyAgreementInstrumentedTest" "rejectsEmptyAndMalformedPeerPublicKeys" "$2" ||
             script_status=1
         ;;
 esac
