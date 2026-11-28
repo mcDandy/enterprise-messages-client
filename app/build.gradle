@@ -70,6 +70,7 @@ dependencies {
     implementation libs.navigation.ui
     implementation libs.okhttp
     implementation libs.recyclerview
+    testImplementation "androidx.arch.core:core-testing:2.2.0"
     testImplementation libs.junit
     androidTestImplementation libs.espresso.core
     androidTestImplementation libs.ext.junit
