@@ -62,6 +62,18 @@ then
     exit "$javadoc_status"
 fi
 
+if [[ $1 == "goal:uninstallAll" ]];
+then
+    echo "uninstalling the application from all connected devices"
+    ./gradlew uninstallAll
+    uninstall_status=$?
+
+    echo "reverting gradlew"
+    chmod 0666 gradlew
+
+    exit "$uninstall_status"
+fi
+
 echo "verify tools"
 $android --version
 $adb --version
