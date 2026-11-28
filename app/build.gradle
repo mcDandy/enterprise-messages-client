@@ -41,6 +41,24 @@ android {
     }
 }
 
+tasks.register('generateJavadocs', Javadoc) {
+    group = 'documentation'
+    description = 'Generates JavaDoc for the main application source.'
+    dependsOn 'generateDebugRFile'
+    source android.sourceSets.main.java.srcDirs
+    classpath = files(
+            androidComponents.sdkComponents.bootClasspath,
+            configurations.debugCompileClasspath,
+            configurations.debugRuntimeClasspath,
+            fileTree("$buildDir/intermediates") {
+                include '**/R.jar'
+            }
+    )
+    destinationDir = layout.buildDirectory.dir('docs/javadoc').get().asFile
+    options.encoding = 'UTF-8'
+    options.addBooleanOption('Xdoclint:none', true)
+}
+
 //https://developer.android.com/jetpack/androidx/releases/test
 dependencies {
     implementation libs.appcompat
@@ -52,6 +70,7 @@ dependencies {
     implementation libs.navigation.ui
     implementation libs.okhttp
     implementation libs.recyclerview
+    testImplementation "androidx.arch.core:core-testing:2.2.0"
     testImplementation libs.junit
     androidTestImplementation libs.espresso.core
     androidTestImplementation libs.ext.junit

@@ -23,6 +23,7 @@ import static androidx.test.espresso.action.ViewActions.closeSoftKeyboard;
 import static androidx.test.espresso.action.ViewActions.replaceText;
 import static androidx.test.espresso.action.ViewActions.typeText;
 import static androidx.test.espresso.assertion.ViewAssertions.matches;
+import static androidx.test.espresso.matcher.ViewMatchers.hasDescendant;
 import static androidx.test.espresso.matcher.ViewMatchers.isDisplayed;
 import static androidx.test.espresso.matcher.ViewMatchers.withId;
 import static androidx.test.espresso.matcher.ViewMatchers.withText;
@@ -188,14 +189,16 @@ public abstract class BaseInstrumentedTest {
 
         while (SystemClock.elapsedRealtime() < deadline) {
             try {
-                onView(withText(message)).check(matches(isDisplayed()));
+                onView(withId(R.id.recyclerview_messages))
+                        .check(matches(hasDescendant(withText(message))));
                 return;
             } catch (NoMatchingViewException | AssertionError notVisibleYet) {
                 SystemClock.sleep(250);
             }
         }
 
-        onView(withText(message)).check(matches(isDisplayed()));
+        onView(withId(R.id.recyclerview_messages))
+                .check(matches(hasDescendant(withText(message))));
     }
 
     /**
@@ -248,7 +251,7 @@ public abstract class BaseInstrumentedTest {
      * @param text replacement text
      */
     protected void replaceInto(int viewId, String text) {
-        onView(withId(viewId)).perform(replaceText(text), closeSoftKeyboard());
+        onView(withId(viewId)).perform(click(), replaceText(text), closeSoftKeyboard());
     }
 
     /**
