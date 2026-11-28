@@ -1,5 +1,6 @@
 package cz.mkdaniel.enterprisemessenger;
 
+import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 
@@ -41,6 +42,14 @@ public abstract class BaseInstrumentedTest {
             .outerRule(new ExternalResource() {
                 @Override
                 protected void before() {
+                    if (Build.VERSION.SDK_INT >= 37) {
+                        // Opening Messages requests this permission for the configured LAN server.
+                        InstrumentationRegistry.getInstrumentation().getUiAutomation()
+                                .grantRuntimePermission(
+                                        InstrumentationRegistry.getInstrumentation()
+                                                .getTargetContext().getPackageName(),
+                                        android.Manifest.permission.ACCESS_LOCAL_NETWORK);
+                    }
                     new AccountStore(
                             InstrumentationRegistry.getInstrumentation().getTargetContext())
                             .clearSession();
