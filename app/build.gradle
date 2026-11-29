@@ -11,7 +11,7 @@ android {
     defaultConfig {
         applicationId "cz.mkdaniel.enterprisemessenger"
         testApplicationId "cz.mkdaniel.enterprisemessenger.test"
-        minSdk 35
+        minSdk 30
         targetSdk 37
         versionCode 1
         versionName "1.0"
