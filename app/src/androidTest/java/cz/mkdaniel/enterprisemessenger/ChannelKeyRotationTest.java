@@ -155,7 +155,8 @@ public class ChannelKeyRotationTest extends BaseInstrumentedTest {
         onView(withHint(R.string.hint_member_user_id))
                 .perform(click(), replaceText(memberUserId), closeSoftKeyboard());
         onView(withText(R.string.action_add)).perform(click());
-        onView(withText(R.string.channel_member_added)).check(matches(isDisplayed()));
+        waitForTextDisplayed(InstrumentationRegistry.getInstrumentation()
+                .getTargetContext().getString(R.string.channel_member_added));
     }
 
     private void openRotationTestServer() {
@@ -201,6 +202,19 @@ public class ChannelKeyRotationTest extends BaseInstrumentedTest {
             SystemClock.sleep(250L);
         }
         onView(withId(recyclerViewId)).check(matches(hasDescendant(withText(text))));
+    }
+
+    private void waitForTextDisplayed(String text) {
+        long deadline = SystemClock.elapsedRealtime() + 30_000L;
+        while (SystemClock.elapsedRealtime() < deadline) {
+            try {
+                onView(withText(text)).check(matches(isDisplayed()));
+                return;
+            } catch (NoMatchingRootException | NoMatchingViewException | AssertionError notDisplayed) {
+                SystemClock.sleep(100L);
+            }
+        }
+        onView(withText(text)).check(matches(isDisplayed()));
     }
 
     private void waitForTextRemovedFromRecyclerView(int recyclerViewId, String text) {
