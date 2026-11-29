@@ -167,7 +167,7 @@ public class ChannelKeyRotationTest extends BaseInstrumentedTest {
     }
 
     private void openRotationChannelInRooms() {
-        waitForTextInRecyclerView(R.id.recyclerview_rooms, channelName);
+        //waitForTextInRecyclerView(R.id.recyclerview_rooms, channelName);
         onView(withText(channelName)).perform(click());
         //onView(withId(R.id.recyclerview_rooms))
         //        .perform(androidx.test.espresso.contrib.RecyclerViewActions
