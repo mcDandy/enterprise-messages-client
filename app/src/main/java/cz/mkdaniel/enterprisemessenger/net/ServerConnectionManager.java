@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -4473,11 +4474,13 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
      */
     static List<Long> serverIdsToAssign(final long lastDelivered, final long highestAssigned,
                                         final int unnamed) {
+        // Collections.emptyList rather than List.of: the immutable-collection factories are API 34
+        // and this runs on the app's minSdk of 30.
         if (lastDelivered <= highestAssigned) {
-            return List.of();
+            return Collections.emptyList();
         }
         if (unnamed <= 0 || lastDelivered - unnamed + 1 <= 0) {
-            return List.of();
+            return Collections.emptyList();
         }
 
         final List<Long> ids = new ArrayList<>(unnamed);

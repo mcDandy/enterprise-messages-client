@@ -1,11 +1,13 @@
 package cz.mkdaniel.enterprisemessenger.crypto;
 
 import android.content.Context;
+import android.os.Build;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
 import android.util.Log;
 
+import java.io.IOException;
 import java.math.BigInteger;
 import java.security.AlgorithmParameters;
 import java.security.GeneralSecurityException;
@@ -43,6 +45,10 @@ import javax.crypto.spec.SecretKeySpec;
  * under the old one unreadable - with nothing on screen to explain why.
  * <p>
  * Chat keys are not here: they live in {@link ChannelKeyRegistry} and {@link PeerSecretRegistry}.
+ * <p>
+ * Below Android 13 the keystore is allowed to refuse this device's identity, in which case the key
+ * comes from {@link SoftwareKeyStore} instead so the app stays usable for a demo. See that class for
+ * what the substitution costs and how to switch it off again.
  */
 public class CryptoManager {
 
@@ -62,6 +68,12 @@ public class CryptoManager {
 
     private volatile KeyPair keyPair;
 
+    /**
+     * Needed only to reach {@link SoftwareKeyStore}. Left {@code null} by the JVM unit tests that
+     * call {@code getInstance(null)}, which is also what keeps them out of the fallback path.
+     */
+    private volatile Context appContext;
+
     private CryptoManager() {
     }
 
@@ -78,6 +90,10 @@ public class CryptoManager {
                     instance = new CryptoManager();
                 }
             }
+        }
+
+        if (context != null) {
+            instance.appContext = context.getApplicationContext();
         }
 
         return instance;
@@ -111,7 +127,9 @@ public class CryptoManager {
             throw new GeneralSecurityException("Peer key coordinates are out of range");
         }
 
-        final BigInteger leftSide = y.modPow(BigInteger.TWO, prime);
+        // BigInteger.valueOf rather than BigInteger.TWO: the constant only exists from API 34 and
+        // this class has to run on the app's minSdk of 30.
+        final BigInteger leftSide = y.modPow(BigInteger.valueOf(2), prime);
         final BigInteger rightSide = x.modPow(BigInteger.valueOf(3), prime)
                 .add(a.multiply(x))
                 .add(b)
@@ -198,9 +216,12 @@ public class CryptoManager {
 
     /**
      * The identity key pair: loaded from the KeyStore, generated into it on first run.
+     * <p>
+     * Below Android 13 a keystore that refuses the key is answered with a {@link SoftwareKeyStore}
+     * pair rather than with an error, so the app stays demonstrable on older phones. On Android 13
+     * and newer the failure is fatal, as it always was.
      *
-     * @throws KeyStoreUnavailableException when the key cannot be created or read. Never answered
-     *                                      with a software-generated pair.
+     * @throws KeyStoreUnavailableException when neither the keystore nor a software key can be used
      *
      * @return the or create key pair value
      */
@@ -209,41 +230,80 @@ public class CryptoManager {
             return keyPair;
         }
 
+        final Exception keystoreFailure;
+
         try {
-            final KeyStore keyStore = KeyStore.getInstance(ANDROID_KEYSTORE);
-            keyStore.load(null);
-
-            if (!keyStore.containsAlias(KEY_ALIAS)) {
-                Log.d(TAG, "No identity key in KeyStore, generating an EC key pair");
-
-                keyPair = generateIdentityKeyPair();
-
-                return keyPair;
-            }
-
-            final KeyStore.Entry entry = keyStore.getEntry(KEY_ALIAS, null);
-            if (!(entry instanceof KeyStore.PrivateKeyEntry)) {
-                // The alias exists but is not a private-key entry: a foreign entry under our name.
-                // Regenerating would be a silent identity change, so this is an error instead.
-                throw new KeyStoreUnavailableException(
-                        "KeyStore alias " + KEY_ALIAS + " does not hold a private key entry");
-            }
-
-            final KeyStore.PrivateKeyEntry privateKeyEntry = (KeyStore.PrivateKeyEntry) entry;
-            final PrivateKey privateKey = privateKeyEntry.getPrivateKey();
-            final PublicKey publicKey = privateKeyEntry.getCertificate().getPublicKey();
-
-            Log.d(TAG, "Loaded the identity key pair from KeyStore");
-
-            keyPair = new KeyPair(publicKey, privateKey);
+            keyPair = keyPairFromKeyStore();
 
             return keyPair;
-        } catch (GeneralSecurityException securityException) {
-            throw new KeyStoreUnavailableException("Identity key pair could not be loaded from KeyStore",
-                    securityException);
-        } catch (java.io.IOException ioException) {
-            throw new KeyStoreUnavailableException("AndroidKeyStore could not be loaded", ioException);
+        } catch (KeyStoreUnavailableException unavailable) {
+            if (!softwareKeysAllowed()) {
+                throw unavailable;
+            }
+
+            keystoreFailure = unavailable;
+        } catch (GeneralSecurityException | IOException failure) {
+            if (!softwareKeysAllowed()) {
+                throw new KeyStoreUnavailableException(
+                        "Identity key pair could not be loaded from KeyStore", failure);
+            }
+
+            keystoreFailure = failure;
         }
+
+        Log.w(TAG, "AndroidKeyStore cannot serve the identity key on API " + Build.VERSION.SDK_INT
+                + ", falling back to a software key", keystoreFailure);
+
+        try {
+            keyPair = SoftwareKeyStore.identityKeyPair(appContext, EC_CURVE);
+
+            return keyPair;
+        } catch (GeneralSecurityException | IOException softwareFailure) {
+            throw new KeyStoreUnavailableException(
+                    "Identity key pair is unavailable, even as a software key", softwareFailure);
+        }
+    }
+
+    /**
+     * Whether this device may be handed key material that lives outside the keystore.
+     */
+    private boolean softwareKeysAllowed() {
+        return appContext != null && SoftwareKeyStore.allowed();
+    }
+
+    /**
+     * The identity key pair as {@code AndroidKeyStore} holds it: read back from the alias, or
+     * generated into it when the alias is still free.
+     *
+     * @return the key pair from key store value
+     * @throws GeneralSecurityException if a cryptographic operation fails.
+     * @throws IOException if an I/O error occurs.
+     */
+    private KeyPair keyPairFromKeyStore() throws GeneralSecurityException, IOException {
+        final KeyStore keyStore = KeyStore.getInstance(ANDROID_KEYSTORE);
+        keyStore.load(null);
+
+        if (!keyStore.containsAlias(KEY_ALIAS)) {
+            Log.d(TAG, "No identity key in KeyStore, generating an EC key pair");
+
+            return generateIdentityKeyPair();
+        }
+
+        final KeyStore.Entry entry = keyStore.getEntry(KEY_ALIAS, null);
+        if (!(entry instanceof KeyStore.PrivateKeyEntry)) {
+            // The alias exists but is not a private-key entry: a foreign entry under our name.
+            // Regenerating would be a silent identity change, so this is an error instead.
+            throw new KeyStoreUnavailableException(
+                    "KeyStore alias " + KEY_ALIAS + " does not hold a private key entry");
+        }
+
+        final KeyStore.PrivateKeyEntry privateKeyEntry = (KeyStore.PrivateKeyEntry) entry;
+        final PrivateKey privateKey = privateKeyEntry.getPrivateKey();
+        final PublicKey publicKey = privateKeyEntry.getCertificate().getPublicKey();
+
+        Log.d(TAG, "Loaded the identity key pair from KeyStore");
+
+        return new KeyPair(publicKey, privateKey);
     }
 
     /**
@@ -263,21 +323,68 @@ public class CryptoManager {
     }
 
     /**
-     * Generates a new elliptic-curve identity key pair.
+     * Generates a new elliptic-curve identity key pair into the KeyStore.
+     * <p>
+     * The full spec asks for {@code SIGN} and {@code VERIFY} alongside {@code AGREE_KEY} for a
+     * signed handshake the app does not have yet. KeyMint implementations shipped before Android 13
+     * reject that combination on some devices, and the whole app then loses the one identity it
+     * cannot work without, so below that release the key is retried with only the purpose the code
+     * ever actually calls. Still inside the keystore, so nothing is given up but a future option.
      *
      * @return the generate identity key pair result
      * @throws GeneralSecurityException if a cryptographic operation fails.
      */
     private KeyPair generateIdentityKeyPair() throws GeneralSecurityException {
-        final KeyPairGenerator keyPairGenerator =
-                KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, ANDROID_KEYSTORE);
+        try {
+            return generateInKeyStore(fullIdentitySpec());
+        } catch (GeneralSecurityException refused) {
+            if (!softwareKeysAllowed()) {
+                throw refused;
+            }
 
-        keyPairGenerator.initialize(new KeyGenParameterSpec
+            Log.w(TAG, "KeyStore refused the full identity spec on API " + Build.VERSION.SDK_INT
+                    + ", retrying with ECDH only", refused);
+        }
+
+        return generateInKeyStore(ecdhOnlyIdentitySpec());
+    }
+
+    /**
+     * The spec the identity key is asked for on releases whose keystore accepts it.
+     */
+    private static KeyGenParameterSpec fullIdentitySpec() {
+        return new KeyGenParameterSpec
                 .Builder(KEY_ALIAS, KeyProperties.PURPOSE_AGREE_KEY | KeyProperties.PURPOSE_SIGN
                 | KeyProperties.PURPOSE_VERIFY)
                 .setAlgorithmParameterSpec(new ECGenParameterSpec(EC_CURVE))
                 .setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_SHA512)
-                .build());
+                .build();
+    }
+
+    /**
+     * The smallest spec that still keeps the private half inside the keystore: ECDH on
+     * {@value #EC_CURVE}, no signing purposes, no digests, and StrongBox explicitly off so a device
+     * that has the hardware is not asked to use it and one that does not is not asked to pretend.
+     */
+    private static KeyGenParameterSpec ecdhOnlyIdentitySpec() {
+        return new KeyGenParameterSpec
+                .Builder(KEY_ALIAS, KeyProperties.PURPOSE_AGREE_KEY)
+                .setAlgorithmParameterSpec(new ECGenParameterSpec(EC_CURVE))
+                .setIsStrongBoxBacked(false)
+                .build();
+    }
+
+    /**
+     * @param spec the key parameters to generate under
+     * @return the generate in key store value
+     * @throws GeneralSecurityException if a cryptographic operation fails.
+     */
+    private static KeyPair generateInKeyStore(final KeyGenParameterSpec spec)
+            throws GeneralSecurityException {
+        final KeyPairGenerator keyPairGenerator =
+                KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, ANDROID_KEYSTORE);
+
+        keyPairGenerator.initialize(spec);
 
         final KeyPair generated = keyPairGenerator.generateKeyPair();
 
@@ -295,9 +402,18 @@ public class CryptoManager {
      * channel ids are global. Callers are expected to empty the sealed registries
      * ({@link SecureBlobStore#clearAll()}) in the same action.
      *
-     * @return {@code true} when the alias is gone from the KeyStore afterwards
+     * @return {@code true} when neither the KeyStore alias nor the demo fallback key survives
      */
     public synchronized boolean deleteIdentityKey() {
+        // The cached pair is a handle into the identity that is about to end, and on the fallback
+        // path there is no keystore call to wait for before it has to be dropped.
+        keyPair = null;
+
+        // A device that fell back to a software identity holds a second one outside the keystore.
+        // A reset that clears only the alias would hand the next account the previous one's key.
+        final boolean softwareGone = appContext == null
+                || SoftwareKeyStore.deleteIdentityKey(appContext);
+
         try {
             final KeyStore keyStore = KeyStore.getInstance(ANDROID_KEYSTORE);
             keyStore.load(null);
@@ -306,21 +422,15 @@ public class CryptoManager {
                 keyStore.deleteEntry(KEY_ALIAS);
             }
 
-            // The cached pair is a handle into the entry that has just been deleted; the next call has
-            // to observe a fresh identity rather than reuse the removed one.
-            keyPair = null;
-
             Log.d(TAG, "Deleted the identity key pair from KeyStore");
 
-            return !keyStore.containsAlias(KEY_ALIAS);
-        } catch (GeneralSecurityException securityException) {
-            Log.e(TAG, "The identity key pair could not be deleted", securityException);
+            return !keyStore.containsAlias(KEY_ALIAS) && softwareGone;
+        } catch (GeneralSecurityException | IOException failure) {
+            // The keystore being unusable is exactly the state a fallback device lives in, so the
+            // reset still counts as done as long as the software identity really is gone.
+            Log.e(TAG, "The identity key pair could not be deleted from KeyStore", failure);
 
-            return false;
-        } catch (java.io.IOException ioException) {
-            Log.e(TAG, "AndroidKeyStore could not be loaded", ioException);
-
-            return false;
+            return softwareGone;
         }
     }
 
