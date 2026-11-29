@@ -94,7 +94,7 @@ public class ChannelKeyRotationTest extends BaseInstrumentedTest {
             onView(withText(R.string.action_remove_channel_member)).perform(click());
             onView(withText("User ID: " + memberUserId)).perform(click());
             onView(withText(R.string.action_remove)).perform(click());
-            onView(withText(R.string.channel_member_removed)).check(matches(isDisplayed()));
+            waitForChannelMember(memberUserId, false);
 
             openRotationChannelInRooms();
             sendMessage(postRemovalMarker);
@@ -165,7 +165,7 @@ public class ChannelKeyRotationTest extends BaseInstrumentedTest {
         onView(withHint(R.string.hint_member_user_id))
                 .perform(click(), replaceText(memberUserId), closeSoftKeyboard());
         onView(withText(R.string.action_add)).perform(click());
-        waitForChannelMember(memberUserId);
+        waitForChannelMember(memberUserId, true);
     }
 
     private void openRotationTestServer() {
@@ -213,7 +213,7 @@ public class ChannelKeyRotationTest extends BaseInstrumentedTest {
         onView(withId(recyclerViewId)).check(matches(hasDescendant(withText(text))));
     }
 
-    private void waitForChannelMember(String memberUserId) {
+    private void waitForChannelMember(String memberUserId, boolean expectedPresent) {
         final long expectedUserId;
         try {
             expectedUserId = Long.parseLong(memberUserId);
@@ -312,9 +312,11 @@ public class ChannelKeyRotationTest extends BaseInstrumentedTest {
         if (failure.get() != null) {
             throw new AssertionError(failure.get());
         }
-        if (!memberFound.get()) {
+        if (memberFound.get() != expectedPresent) {
             throw new AssertionError(
-                    "User " + expectedUserId + " was not added to channel " + channelName);
+                    expectedPresent
+                            ? "User " + expectedUserId + " was not added to channel " + channelName
+                            : "User " + expectedUserId + " was not removed from channel " + channelName);
         }
     }
 
