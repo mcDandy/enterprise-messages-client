@@ -16,14 +16,15 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadow.api.Shadow;
 import org.robolectric.shadows.ShadowApplication;
+import org.robolectric.shadows.ShadowPendingIntent;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
-import static org.robolectric.Shadows.shadowOf;
 
 /**
  * Exercises notification behavior against Robolectric's Android framework simulation.
@@ -41,7 +42,7 @@ public class NotificationHelperTest {
         context = RuntimeEnvironment.getApplication();
         notificationManager = context.getSystemService(NotificationManager.class);
         assertNotNull(notificationManager);
-        shadowApplication = shadowOf(RuntimeEnvironment.getApplication());
+        shadowApplication = (ShadowApplication) Shadow.extract(RuntimeEnvironment.getApplication());
         shadowApplication.grantPermissions(Manifest.permission.POST_NOTIFICATIONS);
     }
 
@@ -81,7 +82,8 @@ public class NotificationHelperTest {
         assertEquals("3 new messages on " + serverName,
                 notification.extras.getCharSequence(Notification.EXTRA_BIG_TEXT));
         assertNotNull(notification.contentIntent);
-        Intent contentIntent = shadowOf(notification.contentIntent).getSavedIntent();
+        Intent contentIntent = ((ShadowPendingIntent) Shadow.extract(notification.contentIntent))
+                .getSavedIntent();
         assertEquals(channelId, contentIntent.getLongExtra(NotificationHelper.EXTRA_CHANNEL_ID, -1L));
         assertEquals(serverName, contentIntent.getStringExtra(NotificationHelper.EXTRA_CHANNEL_NAME));
         assertTrue((notification.flags & Notification.FLAG_AUTO_CANCEL) != 0);
@@ -102,7 +104,8 @@ public class NotificationHelperTest {
         StatusBarNotification zeroMessage = findNotification(Math.abs(zeroMessageServer.hashCode()));
         assertNotNull(oneMessage);
         assertNotNull(zeroMessage);
-        Intent contentIntent = shadowOf(oneMessage.getNotification().contentIntent).getSavedIntent();
+        Intent contentIntent = ((ShadowPendingIntent) Shadow.extract(
+                oneMessage.getNotification().contentIntent)).getSavedIntent();
         assertFalse(contentIntent.hasExtra(NotificationHelper.EXTRA_CHANNEL_ID));
         assertFalse(contentIntent.hasExtra(NotificationHelper.EXTRA_CHANNEL_NAME));
         assertEquals("1 new message",
