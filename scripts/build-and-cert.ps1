@@ -1,16 +1,20 @@
 <#
 .SYNOPSIS
-    Runs the server's certificate creation script, copies the certificate, updates strings.xml, and builds the APK.
+    Runs the server's certificate creation script, copies the certificate, updates server IP and port in strings.xml, and builds the APK.
 .PARAMETER ServerIp
     The IP address or hostname of the enterprise message server.
+.PARAMETER ServerPort
+    The TLS port of the server (default: 8443).
 .PARAMETER ServerRepoPath
     Path to the adjacent enterprise-messages-server repository (default: "..\enterprise-messages-server").
 .EXAMPLE
-    .\scripts\build-and-cert.ps1 -ServerIp "192.168.1.115"
+    .\scripts\build-and-cert.ps1 -ServerIp "192.168.1.115" -ServerPort 8443
 #>
 param(
     [Parameter(Mandatory=$false)]
     [string]$ServerIp = "192.168.1.115",
+
+    [int]$ServerPort = 8443,
 
     [string]$ServerRepoPath = "..\enterprise-messages-server"
 )
@@ -41,20 +45,25 @@ if (Test-Path $serverCertPath) {
     throw "Server certificate not found at $serverCertPath after running creation script."
 }
 
-Write-Host "=== Step 3: Setting server IP address ($ServerIp) in strings.xml ==="
+Write-Host "=== Step 3: Setting server IP ($ServerIp) and port ($ServerPort) in strings.xml ==="
 $stringsPath = "app/src/main/res/values/strings.xml"
 if (-not (Test-Path $stringsPath)) {
     Write-Error "strings.xml not found at $stringsPath"
     exit 1
 }
 $stringsContent = Get-Content -Raw -Encoding UTF8 $stringsPath
+
+# Update server_ip
 $updatedContent = [System.Text.RegularExpressions.Regex]::Replace($stringsContent, '(<string name="server_ip">)[^<]*(</string>)', '${1}' + $ServerIp + '${2}')
 
+# Update server_port
+$updatedContent = [System.Text.RegularExpressions.Regex]::Replace($updatedContent, '(<integer name="server_port">)[^<]*(</integer>)', '${1}' + $ServerPort + '${2}')
+
 if ($stringsContent -eq $updatedContent) {
-    Write-Warning "Could not find <string name=""server_ip""> in $stringsPath or IP was already set to $ServerIp."
+    Write-Warning "Could not find server_ip or server_port in $stringsPath or values were already set."
 } else {
     Set-Content -Path $stringsPath -Value $updatedContent -Encoding UTF8
-    Write-Host "Updated server_ip to $ServerIp in $stringsPath"
+    Write-Host "Updated server_ip to $ServerIp and server_port to $ServerPort in $stringsPath"
 }
 
 Write-Host "=== Step 4: Building APK via Gradle (assembleDebug) ==="

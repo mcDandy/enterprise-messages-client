@@ -2,7 +2,8 @@
 set -e
 
 SERVER_IP="${1:-192.168.1.115}"
-SERVER_REPO_PATH="${2:-../enterprise-messages-server}"
+SERVER_PORT="${2:-8443}"
+SERVER_REPO_PATH="${3:-../enterprise-messages-server}"
 
 echo "=== Step 1: Running server's certificate creation script ==="
 SERVER_CERT_SCRIPT="$SERVER_REPO_PATH/scripts/create-dev-certificate.sh"
@@ -27,14 +28,16 @@ else
     exit 1
 fi
 
-echo "=== Step 3: Setting server IP address (${SERVER_IP}) in strings.xml ==="
+echo "=== Step 3: Setting server IP (${SERVER_IP}) and port (${SERVER_PORT}) in strings.xml ==="
 STRINGS_PATH="app/src/main/res/values/strings.xml"
-if [[ "$OSTYPE" == "darwin"*ɵ ]]; then
+if [[ "$OSTYPE" == "darwin"* ]]; then
     sed -i '' "s|<string name=\"server_ip\">.*</string>|<string name=\"server_ip\">${SERVER_IP}</string>|" "$STRINGS_PATH"
+    sed -i '' "s|<integer name=\"server_port\">.*</integer>|<integer name=\"server_port\">${SERVER_PORT}</integer>|" "$STRINGS_PATH"
 else
     sed -i "s|<string name=\"server_ip\">.*</string>|<string name=\"server_ip\">${SERVER_IP}</string>|" "$STRINGS_PATH"
+    sed -i "s|<integer name=\"server_port\">.*</integer>|<integer name=\"server_port\">${SERVER_PORT}</integer>|" "$STRINGS_PATH"
 fi
-echo "Updated server_ip to ${SERVER_IP} in $STRINGS_PATH"
+echo "Updated server_ip to ${SERVER_IP} and server_port to ${SERVER_PORT} in $STRINGS_PATH"
 
 echo "=== Step 4: Building APK via Gradle (assembleDebug) ==="
 ./gradlew assembleDebug
