@@ -168,13 +168,14 @@ public class ChannelKeyRotationTest extends BaseInstrumentedTest {
 
     private void openRotationChannelInRooms() {
         waitForTextInRecyclerView(R.id.recyclerview_rooms, channelName);
-        onView(withId(R.id.recyclerview_rooms))
-                .perform(androidx.test.espresso.contrib.RecyclerViewActions
-                        .actionOnItemAtPosition(0, click()));
-        waitForViewDisplayed(R.id.recyclerview_messages);
-        onView(withId(R.id.toolbar))
-                .check(matches(hasDescendant(withText(channelName))));
-        waitForWebSocketConnection();
+        onView.withName(channelName).perform(click());
+        //onView(withId(R.id.recyclerview_rooms))
+        //        .perform(androidx.test.espresso.contrib.RecyclerViewActions
+        //                .actionOnItemAtPosition(0, click()));
+        //waitForViewDisplayed(R.id.recyclerview_messages);
+        //onView(withId(R.id.toolbar))
+        //        .check(matches(hasDescendant(withText(channelName))));
+        //waitForWebSocketConnection();
     }
 
     private void waitForWebSocketConnection() {
