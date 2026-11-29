@@ -73,7 +73,7 @@ public class ChannelKeyRotationTest extends BaseInstrumentedTest {
         }
 
         if ("administrator".equals(role)) {
-            //waitForTextInRecyclerView(R.id.recyclerview_rooms, channelName);
+            System.out.println("Opening channel in rooms: " + channelName);
             openRotationChannelInRooms();
             sendMessage(postAddMarker);
             waitForMessage(postAddMarker);
@@ -167,15 +167,16 @@ public class ChannelKeyRotationTest extends BaseInstrumentedTest {
     }
 
     private void openRotationChannelInRooms() {
-        //waitForTextInRecyclerView(R.id.recyclerview_rooms, channelName);
-        onView(withText(channelName)).perform(click());
-        //onView(withId(R.id.recyclerview_rooms))
-        //        .perform(androidx.test.espresso.contrib.RecyclerViewActions
-        //                .actionOnItemAtPosition(0, click()));
-        //waitForViewDisplayed(R.id.recyclerview_messages);
-        //onView(withId(R.id.toolbar))
-        //        .check(matches(hasDescendant(withText(channelName))));
-        //waitForWebSocketConnection();
+        onView(withId(R.id.toolbar))
+                .check(matches(hasDescendant(withText(serverName))));
+        waitForTextInRecyclerView(R.id.recyclerview_rooms, channelName);
+        onView(withId(R.id.recyclerview_rooms))
+                .perform(androidx.test.espresso.contrib.RecyclerViewActions.actionOnItem(
+                        hasDescendant(withText(channelName)), click()));
+        waitForViewDisplayed(R.id.recyclerview_messages);
+        onView(withId(R.id.toolbar))
+                .check(matches(hasDescendant(withText(channelName))));
+        waitForWebSocketConnection();
     }
 
     private void waitForWebSocketConnection() {
