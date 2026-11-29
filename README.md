@@ -112,7 +112,21 @@ activity lifecycle.
 - Android SDK with API level 35 support
 - A configured Android emulator or physical device
 
-### Build
+### Automated Build Script
+
+To automatically fetch the server certificate, place it in raw resources, update `strings.xml` with the server IP, and build the debug APK:
+
+**PowerShell (Windows):**
+```powershell
+.\scripts\build-and-cert.ps1 -ServerIp "192.168.1.115"
+```
+
+**Bash (Linux/macOS):**
+```bash
+./scripts/build-and-cert.sh 192.168.1.115
+```
+
+### Manual Build
 
 ```bash
 ./gradlew assembleDebug
