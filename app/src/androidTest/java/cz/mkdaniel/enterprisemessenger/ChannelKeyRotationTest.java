@@ -8,11 +8,21 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.LargeTest;
 import androidx.test.platform.app.InstrumentationRegistry;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
 import cz.mkdaniel.enterprisemessenger.net.ServerConnectionManager;
+import cz.mkdaniel.enterprisemessenger.ui.transform.Room;
+import cz.mkdaniel.enterprisemessenger.ui.transform.ServerViewItem;
+
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static androidx.test.espresso.Espresso.onView;
 import static androidx.test.espresso.Espresso.pressBack;
@@ -155,8 +165,7 @@ public class ChannelKeyRotationTest extends BaseInstrumentedTest {
         onView(withHint(R.string.hint_member_user_id))
                 .perform(click(), replaceText(memberUserId), closeSoftKeyboard());
         onView(withText(R.string.action_add)).perform(click());
-        waitForTextDisplayed(InstrumentationRegistry.getInstrumentation()
-                .getTargetContext().getString(R.string.channel_member_added));
+        waitForChannelMember(memberUserId);
     }
 
     private void openRotationTestServer() {
@@ -204,17 +213,109 @@ public class ChannelKeyRotationTest extends BaseInstrumentedTest {
         onView(withId(recyclerViewId)).check(matches(hasDescendant(withText(text))));
     }
 
-    private void waitForTextDisplayed(String text) {
-        long deadline = SystemClock.elapsedRealtime() + 30_000L;
-        while (SystemClock.elapsedRealtime() < deadline) {
-            try {
-                onView(withText(text)).check(matches(isDisplayed()));
-                return;
-            } catch (NoMatchingRootException | NoMatchingViewException | AssertionError notDisplayed) {
-                SystemClock.sleep(100L);
-            }
+    private void waitForChannelMember(String memberUserId) {
+        final long expectedUserId;
+        try {
+            expectedUserId = Long.parseLong(memberUserId);
+        } catch (NumberFormatException invalidUserId) {
+            throw new AssertionError("Invalid member user ID: " + memberUserId, invalidUserId);
         }
-        onView(withText(text)).check(matches(isDisplayed()));
+
+        ServerConnectionManager manager = ServerConnectionManager.getInstance(
+                InstrumentationRegistry.getInstrumentation().getTargetContext());
+        CountDownLatch completed = new CountDownLatch(1);
+        AtomicBoolean memberFound = new AtomicBoolean();
+        AtomicReference<String> failure = new AtomicReference<>();
+
+        manager.fetchServers(new ServerConnectionManager.Callback<>() {
+            @Override
+            public void onResult(List<ServerViewItem> servers) {
+                ServerViewItem testServer = null;
+                for (ServerViewItem server : servers) {
+                    if (serverName.equals(server.getText())) {
+                        testServer = server;
+                        break;
+                    }
+                }
+                if (testServer == null) {
+                    failure.set("Created test server was not returned by the server list");
+                    completed.countDown();
+                    return;
+                }
+
+                manager.fetchChannels(testServer.getServerId(),
+                        new ServerConnectionManager.Callback<>() {
+                            @Override
+                            public void onResult(List<Room> channels) {
+                                Room testChannel = null;
+                                for (Room channel : channels) {
+                                    if (channelName.equals(channel.getName())) {
+                                        testChannel = channel;
+                                        break;
+                                    }
+                                }
+                                if (testChannel == null) {
+                                    failure.set("Created test channel was not returned by the channel list");
+                                    completed.countDown();
+                                    return;
+                                }
+
+                                manager.fetchChannelMembers(
+                                        ServerConnectionManager.parseChannelId(testChannel.getId()),
+                                        new ServerConnectionManager.Callback<>() {
+                                            @Override
+                                            public void onResult(JSONArray members) {
+                                                for (int i = 0; i < members.length(); i++) {
+                                                    JSONObject member = members.optJSONObject(i);
+                                                    if (member != null
+                                                            && member.optLong("userId", -1L)
+                                                            == expectedUserId) {
+                                                        memberFound.set(true);
+                                                        break;
+                                                    }
+                                                }
+                                                completed.countDown();
+                                            }
+
+                                            @Override
+                                            public void onFailure(String error) {
+                                                failure.set("Could not verify channel membership: " + error);
+                                                completed.countDown();
+                                            }
+                                        });
+                            }
+
+                            @Override
+                            public void onFailure(String error) {
+                                failure.set("Could not fetch test channel: " + error);
+                                completed.countDown();
+                            }
+                        });
+            }
+
+            @Override
+            public void onFailure(String error) {
+                failure.set("Could not fetch test server: " + error);
+                completed.countDown();
+            }
+        });
+
+        try {
+            if (!completed.await(30, TimeUnit.SECONDS)) {
+                throw new AssertionError("Timed out waiting to verify channel membership");
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError("Interrupted while verifying channel membership", interrupted);
+        }
+
+        if (failure.get() != null) {
+            throw new AssertionError(failure.get());
+        }
+        if (!memberFound.get()) {
+            throw new AssertionError(
+                    "User " + expectedUserId + " was not added to channel " + channelName);
+        }
     }
 
     private void waitForTextRemovedFromRecyclerView(int recyclerViewId, String text) {
