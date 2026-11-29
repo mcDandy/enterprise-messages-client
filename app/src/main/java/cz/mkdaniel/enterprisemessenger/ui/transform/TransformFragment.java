@@ -140,6 +140,11 @@ public class TransformFragment extends Fragment {
                 R.string.dialog_create_server_title, R.string.hint_server_name,
                 R.string.action_add, null));
 
+        binding.fabDm.setOnClickListener(v -> {
+            NavController navController = NavHostFragment.findNavController(TransformFragment.this);
+            navController.navigate(R.id.action_transform_to_dm);
+        });
+
         transformViewModel.getItems().observe(getViewLifecycleOwner(), items -> {
             adapter.submitList(items);
 

@@ -45,6 +45,27 @@
                 app:exitAnim="@anim/slide_out_left"
                 app:popEnterAnim="@anim/slide_in_left"
                 app:popExitAnim="@anim/slide_out_right"/>
+        <action
+                android:id="@+id/action_transform_to_dm"
+                app:destination="@id/nav_dm_channels"
+                app:enterAnim="@anim/slide_in_right"
+                app:exitAnim="@anim/slide_out_left"
+                app:popEnterAnim="@anim/slide_in_left"
+                app:popExitAnim="@anim/slide_out_right"/>
+    </fragment>
+
+    <fragment
+            android:id="@+id/nav_dm_channels"
+            android:name="cz.mkdaniel.enterprisemessenger.ui.transform.DmChannelsFragment"
+            android:label="Direct Messages"
+            tools:layout="@layout/fragment_dm_channels">
+        <action
+                android:id="@+id/action_dm_to_messages"
+                app:destination="@id/nav_messages"
+                app:enterAnim="@anim/slide_in_right"
+                app:exitAnim="@anim/slide_out_left"
+                app:popEnterAnim="@anim/slide_in_left"
+                app:popExitAnim="@anim/slide_out_right"/>
     </fragment>
 
     <fragment

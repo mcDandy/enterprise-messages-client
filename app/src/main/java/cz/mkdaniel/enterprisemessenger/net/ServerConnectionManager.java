@@ -39,6 +39,7 @@ import cz.mkdaniel.enterprisemessenger.crypto.CryptoManager;
 import cz.mkdaniel.enterprisemessenger.crypto.PeerSecretRegistry;
 import cz.mkdaniel.enterprisemessenger.notification.NotificationHelper;
 import cz.mkdaniel.enterprisemessenger.ui.message.Message;
+import cz.mkdaniel.enterprisemessenger.ui.transform.DmChannelItem;
 import cz.mkdaniel.enterprisemessenger.ui.transform.Room;
 import cz.mkdaniel.enterprisemessenger.ui.transform.ServerViewItem;
 
@@ -76,6 +77,7 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
      * every virtual server it creates is an organization.
      */
     public static final String SERVER_TYPE_ORGANIZATION = "ORGANIZATION";
+    public static final String SERVER_TYPE_DIRECT = "DIRECT";
     private static final int INITIAL_RECONNECT_DELAY_MS = 1000;
     private static final int MAX_RECONNECT_DELAY_MS = 1000;
     private static final int PING_INTERVAL_SECONDS = 15;
@@ -787,6 +789,335 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                 postFailure(callback, e.getMessage());
             }
         });
+    }
+
+    /**
+     * Gets or creates the user's DM server (type "DIRECT").
+     */
+    public void getOrCreateDmServer(final Callback<Long> callback) {
+        executor.execute(() -> {
+            try {
+                if (ensureJwt().isEmpty()) {
+                    postFailure(callback, "Not signed in");
+                    return;
+                }
+                final RestResponse serversResponse = executeGet("/api/servers");
+                final JSONArray serversArray = serversResponse.asJsonArray();
+                if (serversResponse.isSuccessful() && serversArray != null) {
+                    for (int i = 0; i < serversArray.length(); i++) {
+                        JSONObject obj = serversArray.optJSONObject(i);
+                        if (obj != null && SERVER_TYPE_DIRECT.equalsIgnoreCase(obj.optString("type", ""))) {
+                            long serverId = obj.optLong("id", -1L);
+                            if (serverId >= 0) {
+                                mainHandler.post(() -> callback.onResult(serverId));
+                                return;
+                            }
+                        }
+                    }
+                }
+
+                final JSONObject body = new JSONObject();
+                body.put("name", "Direct Messages");
+                body.put("type", SERVER_TYPE_DIRECT);
+
+                final RestResponse response = executePost("/api/servers", body);
+                final JSONObject created = response.asJson();
+                if (!response.isSuccessful() || created == null) {
+                    failRest(response, callback, "Creating DM server");
+                    return;
+                }
+                long serverId = created.optLong("id", -1L);
+                if (serverId < 0) {
+                    postFailure(callback, "Server did not return DM server id");
+                    return;
+                }
+                mainHandler.post(() -> callback.onResult(serverId));
+            } catch (Exception e) {
+                postFailure(callback, e.getMessage());
+            }
+        });
+    }
+
+    /**
+     * Finds an existing DM channel with targetUserId or creates a new one in the user's DM server.
+     */
+    public void findOrCreateDmChannel(final long targetUserId, final Callback<Room> callback) {
+        if (targetUserId <= 0) {
+            mainHandler.post(() -> callback.onFailure("Invalid target user ID"));
+            return;
+        }
+        executor.execute(() -> {
+            try {
+                if (ensureJwt().isEmpty()) {
+                    postFailure(callback, "Not signed in");
+                    return;
+                }
+                final long myUserId = resolveUserId();
+                if (myUserId <= 0) {
+                    postFailure(callback, "Could not resolve user ID");
+                    return;
+                }
+                if (myUserId == targetUserId) {
+                    postFailure(callback, "Cannot start a DM with yourself");
+                    return;
+                }
+
+                final RestResponse serversResponse = executeGet("/api/servers");
+                final JSONArray serversArray = serversResponse.asJsonArray();
+                Long dmServerId = null;
+                if (serversResponse.isSuccessful() && serversArray != null) {
+                    for (int i = 0; i < serversArray.length(); i++) {
+                        JSONObject obj = serversArray.optJSONObject(i);
+                        if (obj != null && SERVER_TYPE_DIRECT.equalsIgnoreCase(obj.optString("type", ""))) {
+                            long sId = obj.optLong("id", -1L);
+                            if (sId >= 0) {
+                                dmServerId = sId;
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                if (dmServerId == null) {
+                    final JSONObject body = new JSONObject();
+                    body.put("name", "Direct Messages");
+                    body.put("type", SERVER_TYPE_DIRECT);
+                    final RestResponse resp = executePost("/api/servers", body);
+                    final JSONObject created = resp.asJson();
+                    if (!resp.isSuccessful() || created == null) {
+                        failRest(resp, callback, "Creating DM server");
+                        return;
+                    }
+                    dmServerId = created.optLong("id", -1L);
+                    if (dmServerId < 0) {
+                        postFailure(callback, "Server did not return DM server id");
+                        return;
+                    }
+                }
+
+                final RestResponse channelsResponse = executeGet(String.format(Locale.US, "/api/servers/%d/channels/my", dmServerId));
+                final JSONArray channelsArray = channelsResponse.asJsonArray();
+                if (channelsResponse.isSuccessful() && channelsArray != null) {
+                    for (int i = 0; i < channelsArray.length(); i++) {
+                        JSONObject ch = channelsArray.optJSONObject(i);
+                        if (ch == null) continue;
+                        long chId = ch.optLong("id", -1L);
+                        if (chId < 0) continue;
+
+                        final RestResponse membersResp = executeGet(String.format(Locale.US, "/api/channels/%d/members", chId));
+                        final JSONArray members = membersResp.asJsonArray();
+                        if (membersResp.isSuccessful() && members != null) {
+                            boolean hasMe = false;
+                            boolean hasTarget = false;
+                            for (int m = 0; m < members.length(); m++) {
+                                JSONObject memberObj = members.optJSONObject(m);
+                                if (memberObj != null) {
+                                    long uId = memberObj.optLong("userId", -1L);
+                                    if (uId == myUserId) hasMe = true;
+                                    if (uId == targetUserId) hasTarget = true;
+                                }
+                            }
+                            if (hasMe && hasTarget) {
+                                final String chIdText = String.format(Locale.US, "%d", chId);
+                                final String chName = ch.optString("name", "DM-" + targetUserId);
+                                mainHandler.post(() -> callback.onResult(new Room(chIdText, chName)));
+                                return;
+                            }
+                        }
+                    }
+                }
+
+                final JSONObject channelBody = new JSONObject();
+                channelBody.put("name", "DM with User " + targetUserId);
+                final RestResponse createChanResp = executePost(String.format(Locale.US, "/api/servers/%d/channels", dmServerId), channelBody);
+                final JSONObject createdChan = createChanResp.asJson();
+                if (!createChanResp.isSuccessful() || createdChan == null) {
+                    failRest(createChanResp, callback, "Creating DM channel");
+                    return;
+                }
+                long newChannelId = createdChan.optLong("id", -1L);
+                if (newChannelId < 0) {
+                    postFailure(callback, "Server did not return channel id");
+                    return;
+                }
+
+                try {
+                    channelKeys.ensureChannelKey(newChannelId);
+                } catch (Exception e) {
+                    Log.w(TAG, "Could not generate initial key for new DM channel " + newChannelId, e);
+                }
+
+                boolean added = addChannelMemberSync(newChannelId, targetUserId);
+                if (!added) {
+                    postFailure(callback, "Failed to add target user to DM channel");
+                    return;
+                }
+
+                final String chIdText = String.format(Locale.US, "%d", newChannelId);
+                final String chName = createdChan.optString("name", "DM with User " + targetUserId);
+                mainHandler.post(() -> callback.onResult(new Room(chIdText, chName)));
+            } catch (Exception e) {
+                postFailure(callback, e.getMessage());
+            }
+        });
+    }
+
+    private boolean addChannelMemberSync(long channelId, long userId) {
+        try {
+            final RestResponse membersResponse = executeGet(
+                    String.format(Locale.US, "/api/channels/%d/members", channelId));
+            final JSONArray members = membersResponse.asJsonArray();
+            if (!membersResponse.isSuccessful() || members == null) return false;
+
+            final Set<Long> memberIds = new java.util.HashSet<>();
+            for (int i = 0; i < members.length(); i++) {
+                JSONObject m = members.optJSONObject(i);
+                if (m != null) {
+                    memberIds.add(m.optLong("userId", -1L));
+                }
+            }
+            memberIds.add(userId);
+
+            final RestResponse keysResponse = executeGet(
+                    String.format(Locale.US, "/api/channels/%d/keys", channelId));
+            final JSONArray peerKeys = keysResponse.isSuccessful() ? keysResponse.asJsonArray() : null;
+
+            if (peerKeys != null) {
+                for (int i = 0; i < peerKeys.length(); i++) {
+                    JSONObject peer = peerKeys.optJSONObject(i);
+                    if (peer != null) {
+                        long peerId = peer.optLong("userId", -1L);
+                        if (memberIds.contains(peerId)) {
+                            ensurePeerSecret(peerId, peer.optString("publicKey", ""));
+                        }
+                    }
+                }
+            }
+            if (!peerSecrets.knows(userId)) {
+                final RestResponse userKeyResponse = executeGet(
+                        String.format(Locale.US, "/api/users/%d/key", userId));
+                final JSONObject userKeyJson = userKeyResponse.isSuccessful() ? userKeyResponse.asJson() : null;
+                if (userKeyJson != null) {
+                    ensurePeerSecret(userId, userKeyJson.optString("publicKey", ""));
+                }
+            }
+
+            final ChannelKeyRegistry.KeyVersion candidate = channelKeys.newUnstoredKey();
+            publishIdentityKeyIfStale();
+
+            final JSONArray envelopes = new JSONArray();
+            for (long peerId : memberIds) {
+                final byte[] peerSecret = refreshPeerSecret(peerId);
+                if (peerSecret == null) return false;
+
+                final var plainBuffer = ByteBuffer.allocate(Long.BYTES + 2 * Long.BYTES + candidate.key().length);
+                plainBuffer.putLong(channelId);
+                plainBuffer.putLong(candidate.version().getMostSignificantBits());
+                plainBuffer.putLong(candidate.version().getLeastSignificantBits());
+                plainBuffer.put(candidate.key());
+
+                final byte[] ciphertext = cryptoManager.encryptPayload(plainBuffer.array(), peerSecret);
+                final String ciphertextBase64 = Base64.encodeToString(ciphertext, Base64.NO_WRAP);
+
+                final JSONObject envelope = new JSONObject();
+                envelope.put("userId", peerId);
+                envelope.put("ciphertext", ciphertextBase64);
+                envelopes.put(envelope);
+            }
+
+            final RestResponse response = executePostArray(
+                    String.format(Locale.US, "/api/channels/%d/members", channelId), envelopes);
+            if (!response.isSuccessful()) return false;
+
+            adoptDistributedKey(channelId, candidate);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * Fetches all aggregated DM channels across virtual servers.
+     */
+    public void fetchAggregatedDmChannels(final Callback<List<DmChannelItem>> callback) {
+        executor.execute(() -> {
+            try {
+                if (ensureJwt().isEmpty()) {
+                    postFailure(callback, "Not signed in");
+                    return;
+                }
+                final long myUserId = resolveUserId();
+                final RestResponse serversResponse = executeGet("/api/servers");
+                final JSONArray serversArray = serversResponse.asJsonArray();
+                if (!serversResponse.isSuccessful() || serversArray == null) {
+                    failRest(serversResponse, callback, "Fetching servers for DMs");
+                    return;
+                }
+
+                final List<DmChannelItem> dmChannels = new ArrayList<>();
+
+                for (int i = 0; i < serversArray.length(); i++) {
+                    JSONObject s = serversArray.optJSONObject(i);
+                    if (s == null) continue;
+                    long serverId = s.optLong("id", -1L);
+                    String sType = s.optString("type", "");
+                    if (serverId < 0) continue;
+
+                    final RestResponse channelsResponse = executeGet(String.format(Locale.US, "/api/servers/%d/channels/my", serverId));
+                    final JSONArray channelsArray = channelsResponse.asJsonArray();
+                    if (!channelsResponse.isSuccessful() || channelsArray == null) continue;
+
+                    for (int c = 0; c < channelsArray.length(); c++) {
+                        JSONObject ch = channelsArray.optJSONObject(c);
+                        if (ch == null) continue;
+                        long channelId = ch.optLong("id", -1L);
+                        if (channelId < 0) continue;
+                        String channelName = ch.optString("name", "channel-" + channelId);
+
+                        final RestResponse membersResp = executeGet(String.format(Locale.US, "/api/channels/%d/members", channelId));
+                        final JSONArray members = membersResp.asJsonArray();
+                        if (membersResp.isSuccessful() && members != null) {
+                            long peerUserId = -1L;
+                            for (int m = 0; m < members.length(); m++) {
+                                JSONObject memberObj = members.optJSONObject(m);
+                                if (memberObj != null) {
+                                    long uId = memberObj.optLong("userId", -1L);
+                                    if (uId != myUserId && uId > 0) {
+                                        peerUserId = uId;
+                                        break;
+                                    }
+                                }
+                            }
+                            if (peerUserId > 0) {
+                                String peerName = resolveUserName(peerUserId);
+                                dmChannels.add(new DmChannelItem(serverId, String.format(Locale.US, "%d", channelId),
+                                        channelName, peerUserId, peerName));
+                            } else if (SERVER_TYPE_DIRECT.equalsIgnoreCase(sType)) {
+                                dmChannels.add(new DmChannelItem(serverId, String.format(Locale.US, "%d", channelId),
+                                        channelName, -1L, channelName));
+                            }
+                        }
+                    }
+                }
+
+                mainHandler.post(() -> callback.onResult(dmChannels));
+            } catch (Exception e) {
+                postFailure(callback, e.getMessage());
+            }
+        });
+    }
+
+    private String resolveUserName(long userId) {
+        try {
+            final RestResponse resp = executeGet(String.format(Locale.US, "/api/users/%d", userId));
+            if (resp.isSuccessful()) {
+                JSONObject json = resp.asJson();
+                if (json != null) {
+                    return json.optString("displayName", "User " + userId);
+                }
+            }
+        } catch (Exception ignored) {}
+        return "User " + userId;
     }
 
     /**
