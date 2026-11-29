@@ -1,5 +1,6 @@
 package cz.mkdaniel.enterprisemessenger;
 
+import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 
@@ -41,6 +42,14 @@ public abstract class BaseInstrumentedTest {
             .outerRule(new ExternalResource() {
                 @Override
                 protected void before() {
+                    if (Build.VERSION.SDK_INT >= 37) {
+                        // Opening Messages requests this permission for the configured LAN server.
+                        InstrumentationRegistry.getInstrumentation().getUiAutomation()
+                                .grantRuntimePermission(
+                                        InstrumentationRegistry.getInstrumentation()
+                                                .getTargetContext().getPackageName(),
+                                        android.Manifest.permission.ACCESS_LOCAL_NETWORK);
+                    }
                     new AccountStore(
                             InstrumentationRegistry.getInstrumentation().getTargetContext())
                             .clearSession();
@@ -144,8 +153,10 @@ public abstract class BaseInstrumentedTest {
         if (isViewDisplayed(R.id.button_login)) {
             replaceInto(R.id.edittext_username,
                     argumentOrDefault("username", DEFAULT_USERNAME));
-            replaceInto(R.id.edittext_password,
-                    argumentOrDefault("password", DEFAULT_PASSWORD));
+            String password = argumentOrDefault("password", DEFAULT_PASSWORD);
+            onView(withId(R.id.edittext_password))
+                    .perform(replaceText(password))
+                    .check(matches(withText(password)));
             onView(withId(R.id.button_login)).perform(click());
         }
         waitForViewDisplayed(R.id.recyclerview_transform);
