@@ -46,7 +46,9 @@ tasks.register('generateJavadocs', Javadoc) {
     description = 'Generates JavaDoc for the main application source.'
     dependsOn 'generateDebugRFile', 'dataBindingGenBaseClassesDebug'
     source android.sourceSets.main.java.srcDirs
-    source tasks.named('dataBindingGenBaseClassesDebug').map { it.outputs.files }
+    source tasks.named('dataBindingGenBaseClassesDebug').map {
+        it.outputs.files.asFileTree.matching { include '**/*.java' }
+    }
     classpath = files(
             androidComponents.sdkComponents.bootClasspath,
             tasks.named('compileDebugJavaWithJavac').get().classpath,
