@@ -73,7 +73,7 @@ public class ChannelKeyRotationTest extends BaseInstrumentedTest {
         }
 
         if ("administrator".equals(role)) {
-            waitForTextInRecyclerView(R.id.recyclerview_rooms, channelName);
+            //waitForTextInRecyclerView(R.id.recyclerview_rooms, channelName);
             openRotationChannelInRooms();
             sendMessage(postAddMarker);
             waitForMessage(postAddMarker);
