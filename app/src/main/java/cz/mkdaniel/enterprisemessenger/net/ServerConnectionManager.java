@@ -1078,18 +1078,28 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                         final JSONArray members = membersResp.asJsonArray();
                         if (membersResp.isSuccessful() && members != null) {
                             long peerUserId = -1L;
+                            String peerName = "";
                             for (int m = 0; m < members.length(); m++) {
                                 JSONObject memberObj = members.optJSONObject(m);
                                 if (memberObj != null) {
                                     long uId = memberObj.optLong("userId", -1L);
                                     if (uId != myUserId && uId > 0) {
                                         peerUserId = uId;
+                                        final String listedName = memberObj.isNull("displayName") ? "" : memberObj.optString("displayName", "");
+                                        final String listedUsername = memberObj.isNull("username") ? "" : memberObj.optString("username", "");
+                                        if (!listedName.isEmpty()) {
+                                            peerName = listedName;
+                                        } else if (!listedUsername.isEmpty()) {
+                                            peerName = listedUsername;
+                                        }
                                         break;
                                     }
                                 }
                             }
                             if (peerUserId > 0) {
-                                String peerName = resolveUserName(peerUserId);
+                                if (peerName.isEmpty()) {
+                                    peerName = resolveUserName(peerUserId);
+                                }
                                 dmChannels.add(new DmChannelItem(serverId, String.format(Locale.US, "%d", channelId),
                                         channelName, peerUserId, peerName));
                             } else if (SERVER_TYPE_DIRECT.equalsIgnoreCase(sType)) {
@@ -1111,9 +1121,18 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
         try {
             final RestResponse resp = executeGet(String.format(Locale.US, "/api/users/%d", userId));
             if (resp.isSuccessful()) {
-                JSONObject json = resp.asJson();
-                if (json != null) {
-                    return json.optString("displayName", "User " + userId);
+                JSONObject user = resp.asJson();
+                if (user != null) {
+                    final String displayName = user.isNull("displayName")
+                            ? ""
+                            : user.optString("displayName", "");
+                    if (!displayName.isEmpty()) {
+                        return displayName;
+                    }
+                    final String username = user.isNull("username") ? "" : user.optString("username", "");
+                    if (!username.isEmpty()) {
+                        return username;
+                    }
                 }
             }
         } catch (Exception ignored) {}
