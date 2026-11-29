@@ -44,12 +44,12 @@ android {
 tasks.register('generateJavadocs', Javadoc) {
     group = 'documentation'
     description = 'Generates JavaDoc for the main application source.'
-    dependsOn 'generateDebugRFile'
+    dependsOn 'generateDebugRFile', 'dataBindingGenBaseClassesDebug'
     source android.sourceSets.main.java.srcDirs
+    source tasks.named('dataBindingGenBaseClassesDebug').map { it.outputs.files }
     classpath = files(
             androidComponents.sdkComponents.bootClasspath,
-            configurations.debugCompileClasspath,
-            configurations.debugRuntimeClasspath,
+            tasks.named('compileDebugJavaWithJavac').get().classpath,
             fileTree("$buildDir/intermediates") {
                 include '**/R.jar'
             }
