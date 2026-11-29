@@ -1118,6 +1118,9 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
     }
 
     private String resolveUserName(long userId) {
+        if (userId <= 0) {
+            return "Server User";
+        }
         try {
             final RestResponse resp = executeGet(String.format(Locale.US, "/api/users/%d", userId));
             if (resp.isSuccessful()) {
@@ -1598,8 +1601,9 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                     final String fallbackId = serverMessageId >= 0
                             ? String.valueOf(serverMessageId)
                             : String.valueOf(System.currentTimeMillis());
-                    final String sender = item.optLong("senderId", -1L) == currentUserId
-                            ? "You" : "Server User";
+                    final long senderId = item.optLong("senderId", -1L);
+                    final String sender = senderId == currentUserId
+                            ? "You" : resolveUserName(senderId);
                     final String messageId = fallbackId;
                     long timestamp = parseOffsetDateTime(item.optString("sentAt", ""));
 
