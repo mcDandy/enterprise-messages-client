@@ -528,8 +528,7 @@ public class ChannelKeyRegistry {
     }
 
     /**
-     * Forgets the all.
-     *
+     * Forgets all keys with KEY_PREFIX, and clears channelKeyEpoch.
      */
     public synchronized void forgetAll() {
         for (final String key : blobs.keysWithPrefix(KEY_PREFIX)) {
