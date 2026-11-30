@@ -304,10 +304,21 @@ chmod 0666 gradlew
 
 if [[ $1 == "goal:emu:destroy" ]];
 then
-    echo "attempting to close 2 emulators"
+    echo "attempting to close/stop 2 emulators"
 
     $android emulator stop small_phone
     $android emulator stop medium_phone
+fi
+
+# hard destroy / force
+if [[ $1 == "goal:emu:clean" ]];
+then
+    echo "attempting to stop and remove 2 emulators"
+
+    $android emulator stop small_phone
+    $android emulator stop medium_phone
+    $android emulator remove small_phone
+    $android emulator remove medium_phone
 fi
 
 echo "done, exiting"

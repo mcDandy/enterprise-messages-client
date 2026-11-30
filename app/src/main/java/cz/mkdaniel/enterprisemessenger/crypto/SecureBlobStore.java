@@ -156,7 +156,7 @@ public class SecureBlobStore {
     }
 
     /**
-     * Clears the all.
+     * Clears all keys from sink.
      *
      */
     public synchronized void clearAll() {
