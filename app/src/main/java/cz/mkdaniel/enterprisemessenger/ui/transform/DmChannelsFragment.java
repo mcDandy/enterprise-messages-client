@@ -104,12 +104,14 @@ public class DmChannelsFragment extends Fragment {
                         long targetUserId = Long.parseLong(text);
                         viewModel.startDm(targetUserId, new ServerConnectionManager.Callback<>() {
                             @Override
-                            public void onResult(Room room) {
+                            public void onResult(DmChannelItem dmItem) {
                                 viewModel.loadDmChannels();
                                 Bundle args = new Bundle();
-                                args.putLong("serverId", Long.parseLong(room.getId())); // will need serverId from room or DM server
-                                // Actually let's reload dm channels or navigate
-                                viewModel.loadDmChannels();
+                                args.putLong("serverId", dmItem.getServerId());
+                                args.putString("roomId", dmItem.getRoomId());
+                                args.putString("roomName", dmItem.getPeerName() != null && !dmItem.getPeerName().isEmpty() ? dmItem.getPeerName() : dmItem.getRoomName());
+                                NavController navController = NavHostFragment.findNavController(DmChannelsFragment.this);
+                                navController.navigate(R.id.action_dm_to_messages, args);
                                 Toast.makeText(requireContext(), "DM channel ready", Toast.LENGTH_SHORT).show();
                             }
 

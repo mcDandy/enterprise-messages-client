@@ -63,7 +63,7 @@ public class DmChannelsViewModel extends AndroidViewModel {
                 });
     }
 
-    public void startDm(long targetUserId, ServerConnectionManager.Callback<Room> callback) {
+    public void startDm(long targetUserId, ServerConnectionManager.Callback<DmChannelItem> callback) {
         ServerConnectionManager.getInstance(getApplication()).findOrCreateDmChannel(targetUserId, callback);
     }
 }

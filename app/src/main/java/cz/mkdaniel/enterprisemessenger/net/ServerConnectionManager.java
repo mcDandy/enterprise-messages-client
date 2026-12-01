@@ -708,6 +708,7 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                 }
 
                 final List<ServerViewItem> servers = new ArrayList<>();
+                boolean directServerFound = false;
 
                 for (int i = 0; i < serversArray.length(); i++) {
                     final JSONObject obj = serversArray.optJSONObject(i);
@@ -722,6 +723,14 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
 
                     final String name = obj.optString("name", String.format(Locale.US, "Server %d", serverId));
                     final String type = obj.optString("type", "");
+
+                    if (SERVER_TYPE_DIRECT.equalsIgnoreCase(type)) {
+                        if (directServerFound) {
+                            continue;
+                        }
+                        directServerFound = true;
+                    }
+
                     final boolean isAdmin = isUserAdminOfServer(serverId, myUserId);
 
                     servers.add(new ServerViewItem(serverId, name, type, isAdmin,
@@ -840,9 +849,9 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
     }
 
     /**
-     * Finds an existing DM channel with targetUserId or creates a new one in the user's DM server.
+     * Finds an existing DM channel with targetUserId across DIRECT servers or creates a new one in the user's DM server.
      */
-    public void findOrCreateDmChannel(final long targetUserId, final Callback<Room> callback) {
+    public void findOrCreateDmChannel(final long targetUserId, final Callback<DmChannelItem> callback) {
         if (targetUserId <= 0) {
             mainHandler.post(() -> callback.onFailure("Invalid target user ID"));
             return;
@@ -868,12 +877,66 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                 Long dmServerId = null;
                 if (serversResponse.isSuccessful() && serversArray != null) {
                     for (int i = 0; i < serversArray.length(); i++) {
-                        JSONObject obj = serversArray.optJSONObject(i);
-                        if (obj != null && SERVER_TYPE_DIRECT.equalsIgnoreCase(obj.optString("type", ""))) {
-                            long sId = obj.optLong("id", -1L);
-                            if (sId >= 0) {
-                                dmServerId = sId;
-                                break;
+                        JSONObject s = serversArray.optJSONObject(i);
+                        if (s == null) continue;
+                        long serverId = s.optLong("id", -1L);
+                        String sType = s.optString("type", "");
+                        if (serverId < 0) continue;
+
+                        if (SERVER_TYPE_DIRECT.equalsIgnoreCase(sType)) {
+                            if (dmServerId == null) {
+                                dmServerId = serverId;
+                            }
+
+                            final RestResponse channelsResponse = executeGet(String.format(Locale.US, "/api/servers/%d/channels/my", serverId));
+                            final JSONArray channelsArray = channelsResponse.asJsonArray();
+                            if (!channelsResponse.isSuccessful() || channelsArray == null) continue;
+
+                            for (int c = 0; c < channelsArray.length(); c++) {
+                                JSONObject ch = channelsArray.optJSONObject(c);
+                                if (ch == null) continue;
+                                long chId = ch.optLong("id", -1L);
+                                if (chId < 0) continue;
+
+                                final RestResponse membersResp = executeGet(String.format(Locale.US, "/api/channels/%d/members", chId));
+                                final JSONArray members = membersResp.asJsonArray();
+                                if (membersResp.isSuccessful() && members != null) {
+                                    boolean hasMe = false;
+                                    boolean hasTarget = false;
+                                    long peerUserId = -1L;
+                                    String peerName = "";
+                                    for (int m = 0; m < members.length(); m++) {
+                                        JSONObject memberObj = members.optJSONObject(m);
+                                        if (memberObj != null) {
+                                            long uId = memberObj.optLong("userId", -1L);
+                                            if (uId == myUserId) hasMe = true;
+                                            if (uId == targetUserId) hasTarget = true;
+                                            if (uId != myUserId && uId > 0) {
+                                                peerUserId = uId;
+                                                final String listedName = memberObj.isNull("displayName") ? "" : memberObj.optString("displayName", "");
+                                                final String listedUsername = memberObj.isNull("username") ? "" : memberObj.optString("username", "");
+                                                if (!listedName.isEmpty()) {
+                                                    peerName = listedName;
+                                                } else if (!listedUsername.isEmpty()) {
+                                                    peerName = listedUsername;
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (hasMe && hasTarget) {
+                                        final String chIdText = String.format(Locale.US, "%d", chId);
+                                        final String chName = ch.optString("name", "DM-" + targetUserId);
+                                        if (peerUserId <= 0) {
+                                            peerUserId = targetUserId;
+                                        }
+                                        if (peerName.isEmpty()) {
+                                            peerName = resolveUserName(peerUserId);
+                                        }
+                                        final DmChannelItem item = new DmChannelItem(serverId, chIdText, chName, peerUserId, peerName);
+                                        mainHandler.post(() -> callback.onResult(item));
+                                        return;
+                                    }
+                                }
                             }
                         }
                     }
@@ -893,38 +956,6 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                     if (dmServerId < 0) {
                         postFailure(callback, "Server did not return DM server id");
                         return;
-                    }
-                }
-
-                final RestResponse channelsResponse = executeGet(String.format(Locale.US, "/api/servers/%d/channels/my", dmServerId));
-                final JSONArray channelsArray = channelsResponse.asJsonArray();
-                if (channelsResponse.isSuccessful() && channelsArray != null) {
-                    for (int i = 0; i < channelsArray.length(); i++) {
-                        JSONObject ch = channelsArray.optJSONObject(i);
-                        if (ch == null) continue;
-                        long chId = ch.optLong("id", -1L);
-                        if (chId < 0) continue;
-
-                        final RestResponse membersResp = executeGet(String.format(Locale.US, "/api/channels/%d/members", chId));
-                        final JSONArray members = membersResp.asJsonArray();
-                        if (membersResp.isSuccessful() && members != null) {
-                            boolean hasMe = false;
-                            boolean hasTarget = false;
-                            for (int m = 0; m < members.length(); m++) {
-                                JSONObject memberObj = members.optJSONObject(m);
-                                if (memberObj != null) {
-                                    long uId = memberObj.optLong("userId", -1L);
-                                    if (uId == myUserId) hasMe = true;
-                                    if (uId == targetUserId) hasTarget = true;
-                                }
-                            }
-                            if (hasMe && hasTarget) {
-                                final String chIdText = String.format(Locale.US, "%d", chId);
-                                final String chName = ch.optString("name", "DM-" + targetUserId);
-                                mainHandler.post(() -> callback.onResult(new Room(chIdText, chName)));
-                                return;
-                            }
-                        }
                     }
                 }
 
@@ -956,7 +987,9 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
 
                 final String chIdText = String.format(Locale.US, "%d", newChannelId);
                 final String chName = createdChan.optString("name", "DM with User " + targetUserId);
-                mainHandler.post(() -> callback.onResult(new Room(chIdText, chName)));
+                String peerName = resolveUserName(targetUserId);
+                final DmChannelItem newItem = new DmChannelItem(dmServerId, chIdText, chName, targetUserId, peerName);
+                mainHandler.post(() -> callback.onResult(newItem));
             } catch (Exception e) {
                 postFailure(callback, e.getMessage());
             }
