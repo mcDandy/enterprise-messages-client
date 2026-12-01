@@ -128,6 +128,35 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Set<ConnectionListener> listeners = new CopyOnWriteArraySet<>();
+    private final Map<Long, String> userNameCache = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private void cacheUserInfo(long userId, String username, String displayName) {
+        if (userId <= 0) return;
+        final String name;
+        if (displayName != null && !displayName.isEmpty()) {
+            name = displayName;
+        } else if (username != null && !username.isEmpty()) {
+            name = username;
+        } else {
+            name = "";
+        }
+        if (!name.isEmpty()) {
+            userNameCache.put(userId, name);
+        }
+    }
+
+    private void cacheMembers(JSONArray members) {
+        if (members == null) return;
+        for (int i = 0; i < members.length(); i++) {
+            JSONObject m = members.optJSONObject(i);
+            if (m != null) {
+                long uId = m.optLong("userId", -1L);
+                String uName = m.isNull("username") ? "" : m.optString("username", "");
+                String dName = m.isNull("displayName") ? "" : m.optString("displayName", "");
+                cacheUserInfo(uId, uName, dName);
+            }
+        }
+    }
     /**
      * Decrypted text of history messages, keyed by the server's message id.
      * <p>
@@ -1155,18 +1184,30 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
         if (userId <= 0) {
             return "Server User";
         }
+        final AccountStore accountStore = new AccountStore(context);
+        if (userId == accountStore.getUserId()) {
+            String dn = accountStore.getDisplayName();
+            if (!dn.isEmpty()) return dn;
+            String un = accountStore.getUsername();
+            if (!un.isEmpty()) return un;
+        }
+
+        String cached = userNameCache.get(userId);
+        if (cached != null && !cached.isEmpty()) {
+            return cached;
+        }
+
         try {
             final RestResponse resp = executeGet(String.format(Locale.US, "/api/users/%d", userId));
             if (resp.isSuccessful()) {
                 JSONObject user = resp.asJson();
                 if (user != null) {
-                    final String displayName = user.isNull("displayName")
-                            ? ""
-                            : user.optString("displayName", "");
+                    final String displayName = user.isNull("displayName") ? "" : user.optString("displayName", "");
+                    final String username = user.isNull("username") ? "" : user.optString("username", "");
+                    cacheUserInfo(userId, username, displayName);
                     if (!displayName.isEmpty()) {
                         return displayName;
                     }
-                    final String username = user.isNull("username") ? "" : user.optString("username", "");
                     if (!username.isEmpty()) {
                         return username;
                     }
@@ -1345,6 +1386,7 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                 failRest(response, callback, "Fetching server members");
                 return;
             }
+            cacheMembers(array);
             mainHandler.post(() -> callback.onResult(array));
         });
     }
@@ -1373,6 +1415,7 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                 failRest(response, callback, "Fetching channel members");
                 return;
             }
+            cacheMembers(array);
             mainHandler.post(() -> callback.onResult(array));
         });
     }
