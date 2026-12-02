@@ -11,17 +11,6 @@
             android:layout_height="match_parent"
             tools:context=".ui.transform.TransformFragment"/>
 
-    <com.google.android.material.floatingactionbutton.FloatingActionButton
-            android:id="@+id/fab_dm"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="bottom|end"
-            android:layout_marginEnd="16dp"
-            android:layout_marginBottom="88dp"
-            android:contentDescription="Direct Messages"
-            android:src="@drawable/avatar_1"
-            app:tint="@null"/>
-
     <!-- Virtual servers are created on the physical server through POST /api/servers; the address of
          that server is compile-time configuration, so the dialog behind this button asks for a name. -->
     <com.google.android.material.floatingactionbutton.FloatingActionButton

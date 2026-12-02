@@ -766,6 +766,26 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                             ServerViewItem.avatarDrawableForIndex(i)));
                 }
 
+                if (!directServerFound) {
+                    try {
+                        final JSONObject body = new JSONObject();
+                        body.put("name", "Direct Messages");
+                        body.put("type", SERVER_TYPE_DIRECT);
+                        final RestResponse createResp = executePost("/api/servers", body);
+                        final JSONObject createdObj = createResp.asJson();
+                        if (createResp.isSuccessful() && createdObj != null) {
+                            long newServerId = createdObj.optLong("id", -1L);
+                            if (newServerId >= 0) {
+                                final boolean isAdmin = isUserAdminOfServer(newServerId, myUserId);
+                                servers.add(0, new ServerViewItem(newServerId, "Direct Messages", SERVER_TYPE_DIRECT, isAdmin,
+                                        ServerViewItem.avatarDrawableForIndex(0)));
+                            }
+                        }
+                    } catch (final Exception e) {
+                        Log.w(TAG, "Failed to auto-create direct server", e);
+                    }
+                }
+
                 mainHandler.post(() -> callback.onResult(servers));
             } catch (final Exception e) {
                 postFailure(callback, e.getMessage());

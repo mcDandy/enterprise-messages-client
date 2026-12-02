@@ -66,4 +66,8 @@ public class DmChannelsViewModel extends AndroidViewModel {
     public void startDm(long targetUserId, ServerConnectionManager.Callback<DmChannelItem> callback) {
         ServerConnectionManager.getInstance(getApplication()).findOrCreateDmChannel(targetUserId, callback);
     }
+
+    public void deleteChannel(long channelId, ServerConnectionManager.Callback<Void> callback) {
+        ServerConnectionManager.getInstance(getApplication()).deleteChannel(channelId, callback);
+    }
 }

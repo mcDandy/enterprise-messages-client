@@ -121,7 +121,13 @@ public class TransformFragment extends Fragment {
                     public void onServerClicked(ServerViewItem server) {
                         // Cancel notification for this server when user opens it
                         NotificationHelper.cancelNotificationForServer(requireContext(), server.getText());
-                        openServer(server);
+                        if (server.getType() != null && server.getType().equalsIgnoreCase("DIRECT")) {
+                            server.setUnreadCount(0);
+                            NavController navController = NavHostFragment.findNavController(TransformFragment.this);
+                            navController.navigate(R.id.action_transform_to_dm);
+                        } else {
+                            openServer(server);
+                        }
                     }
 
                     /**
@@ -139,11 +145,6 @@ public class TransformFragment extends Fragment {
         binding.fabAddServer.setOnClickListener(v -> showServerNameDialog(
                 R.string.dialog_create_server_title, R.string.hint_server_name,
                 R.string.action_add, null));
-
-        binding.fabDm.setOnClickListener(v -> {
-            NavController navController = NavHostFragment.findNavController(TransformFragment.this);
-            navController.navigate(R.id.action_transform_to_dm);
-        });
 
         transformViewModel.getItems().observe(getViewLifecycleOwner(), items -> {
             adapter.submitList(items);
