@@ -564,10 +564,12 @@ public class SettingsFragment extends Fragment {
             fields.addView(confirmField);
         }
 
-        new AlertDialog.Builder(requireContext())
-                .setTitle(titleRes)
-                .setMessage(confirmToo ? R.string.backup_warning : 0)
-                .setView(fields)
+        final AlertDialog.Builder builder = new AlertDialog.Builder(requireContext())
+                .setTitle(titleRes);
+        if (confirmToo) {
+            builder.setMessage(R.string.backup_warning);
+        }
+        builder.setView(fields)
                 .setPositiveButton(android.R.string.ok, (dialog, which) -> {
                     final char[] passphrase = charsOf(passphraseField);
 
