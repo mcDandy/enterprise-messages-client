@@ -921,6 +921,16 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                     return;
                 }
 
+                final RestResponse userResp = executeGet(String.format(Locale.US, "/api/users/%d", targetUserId));
+                if (!userResp.isSuccessful() || userResp.asJson() == null) {
+                    postFailure(callback, "User does not exist");
+                    return;
+                }
+                final JSONObject userObj = userResp.asJson();
+                final String displayName = userObj.isNull("displayName") ? "" : userObj.optString("displayName", "");
+                final String username = userObj.isNull("username") ? "" : userObj.optString("username", "");
+                cacheUserInfo(targetUserId, username, displayName);
+
                 final RestResponse serversResponse = executeGet("/api/servers");
                 final JSONArray serversArray = serversResponse.asJsonArray();
                 Long dmServerId = null;
