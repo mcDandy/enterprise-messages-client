@@ -1148,6 +1148,8 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                 }
 
                 final List<DmChannelItem> dmChannels = new ArrayList<>();
+                final Set<Long> seenPeerUserIds = new java.util.HashSet<>();
+                final Set<String> seenRoomIds = new java.util.HashSet<>();
 
                 for (int i = 0; i < serversArray.length(); i++) {
                     JSONObject s = serversArray.optJSONObject(i);
@@ -1190,13 +1192,24 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                                 }
                             }
                             if (peerUserId > 0) {
+                                if (seenPeerUserIds.contains(peerUserId)) {
+                                    continue;
+                                }
+                                seenPeerUserIds.add(peerUserId);
+                                seenRoomIds.add(String.format(Locale.US, "%d", channelId));
+
                                 if (peerName.isEmpty()) {
                                     peerName = resolveUserName(peerUserId);
                                 }
                                 dmChannels.add(new DmChannelItem(serverId, String.format(Locale.US, "%d", channelId),
                                         channelName, peerUserId, peerName));
                             } else if (SERVER_TYPE_DIRECT.equalsIgnoreCase(sType)) {
-                                dmChannels.add(new DmChannelItem(serverId, String.format(Locale.US, "%d", channelId),
+                                String roomIdStr = String.format(Locale.US, "%d", channelId);
+                                if (seenRoomIds.contains(roomIdStr)) {
+                                    continue;
+                                }
+                                seenRoomIds.add(roomIdStr);
+                                dmChannels.add(new DmChannelItem(serverId, roomIdStr,
                                         channelName, -1L, channelName));
                             }
                         }
@@ -1995,8 +2008,46 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
 
                 return;
             }
-            if (!verifyChannelAdmin(channelId, callback)) {
+            if (channelId < 0) {
+                postFailure(callback, "Invalid channel id");
                 return;
+            }
+
+            final RestResponse channelResponse = executeGet(String.format(
+                    Locale.US, "/api/channels/%d", channelId));
+            final JSONObject channel = channelResponse.asJson();
+            if (!channelResponse.isSuccessful() || channel == null) {
+                failRest(channelResponse, callback, "Checking the channel");
+                return;
+            }
+
+            final long serverId = channel.optLong("serverId", -1L);
+            if (serverId < 0) {
+                postFailure(callback, "Invalid server id");
+                return;
+            }
+
+            final long myUserId = resolveUserId();
+            if (myUserId < 0) {
+                postFailure(callback, "Failed to verify your user ID");
+                return;
+            }
+
+            final RestResponse serverResponse = executeGet(String.format(
+                    Locale.US, "/api/servers/%d", serverId));
+            final JSONObject server = serverResponse.asJson();
+            boolean isDirect = serverResponse.isSuccessful() && server != null &&
+                    SERVER_TYPE_DIRECT.equalsIgnoreCase(server.optString("type", ""));
+
+            if (isDirect) {
+                if (!isUserMemberOfChannel(channelId, myUserId)) {
+                    postFailure(callback, ERROR_PERMISSION_DENIED);
+                    return;
+                }
+            } else {
+                if (!verifyServerAdmin(serverId, callback)) {
+                    return;
+                }
             }
 
             final RestResponse response = executeDelete(String.format(Locale.US, "/api/channels/%d", channelId));
@@ -2417,6 +2468,31 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
             }
 
             return "ADMINISTRATOR".equalsIgnoreCase(member.optString("role", ""));
+        }
+
+        return false;
+    }
+
+    /**
+     * Checks whether the user is a member of the channel.
+     *
+     * @param channelId the identifier of the channel
+     * @param myUserId the signed-in user ID
+     * @return whether the user is a member of the channel
+     */
+    private boolean isUserMemberOfChannel(final long channelId, final long myUserId) {
+        final RestResponse response = executeGet(String.format(
+                Locale.US, "/api/channels/%d/members", channelId));
+        final JSONArray members = response.asJsonArray();
+        if (!response.isSuccessful() || members == null) {
+            return false;
+        }
+
+        for (int i = 0; i < members.length(); i++) {
+            final JSONObject member = members.optJSONObject(i);
+            if (member != null && member.optLong("userId", -1L) == myUserId) {
+                return true;
+            }
         }
 
         return false;
