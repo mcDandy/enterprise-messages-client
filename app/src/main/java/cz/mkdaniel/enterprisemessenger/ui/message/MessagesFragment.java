@@ -12,6 +12,7 @@ import android.widget.Toast;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -30,6 +31,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 import cz.mkdaniel.enterprisemessenger.R;
 import cz.mkdaniel.enterprisemessenger.databinding.FragmentMessagesBinding;
@@ -55,6 +57,11 @@ public class MessagesFragment extends Fragment implements ServerConnectionManage
      */
     private static final long DROP_EXPLAINED_MILLIS = 2_000L;
     private static final long PENDING_RECONCILIATION_WINDOW_MILLIS = 60_000L;
+    /**
+     * WCAG's contrast ratio for readable small text. Text drawn on a bubble whose fill is
+     * interpolated between two colours is checked against this before a colour is used for it.
+     */
+    private static final double MIN_TEXT_CONTRAST = 4.5;
     /**
      * Android 17 (targetSdk 37) blocks every socket to a LAN address until the user grants
      * ACCESS_LOCAL_NETWORK; without it connect() just times out. Requested before connecting.
@@ -625,9 +632,9 @@ public class MessagesFragment extends Fragment implements ServerConnectionManage
     }
 
     /**
-     * Peer delivery cursors moved. The bubble's background opacity is derived at bind time from
-     * these cursors rather than stored per message, so no list has to be rebuilt - the rows are
-     * repainted and re-read the new state.
+     * Peer delivery cursors moved. The colour a bubble paints with is derived at bind time from
+     * these cursors rather than stored per message, so the list itself is not rebuilt - the
+     * adapter is told the cursors moved and repaints the rows whose colour would change.
      *
      * @param cursors per-peer message-delivery cursors
      * @param peerCount the number of other members in the channel
@@ -919,6 +926,105 @@ public class MessagesFragment extends Fragment implements ServerConnectionManage
     }
 
     /**
+     * Whether {@code message} is a bubble this device wrote. Only those carry a delivery colour of
+     * their own; a received bubble is painted the same whatever the cursors say.
+     *
+     * @param message the message to process
+     * @return the own message result
+     */
+    private static boolean isOwnMessage(Message message) {
+        return message.getSender() != null && message.getSender().equalsIgnoreCase("You");
+    }
+
+    /**
+     * Returns whichever of the two text colours is legible on {@code background}.
+     * <p>
+     * The choice is made by measuring the WCAG contrast ratio of both candidates against the
+     * background rather than by comparing the background against a fixed lightness threshold, so it
+     * flips exactly where the interpolated bubble stops supporting one colour and starts supporting
+     * the other.
+     *
+     * @param context the Android context used to resolve the colour resources
+     * @param background the colour the text is drawn on
+     * @param darkRes the colour to prefer on a light background
+     * @param lightRes the colour to prefer on a dark background
+     * @return the better text colour result
+     */
+    private static int betterTextColor(android.content.Context context, int background,
+                                       int darkRes, int lightRes) {
+        final int dark = androidx.core.content.ContextCompat.getColor(context, darkRes);
+        final int light = androidx.core.content.ContextCompat.getColor(context, lightRes);
+        return contrastRatio(background, dark) >= contrastRatio(background, light) ? dark : light;
+    }
+
+    /**
+     * Returns the WCAG contrast ratio of two opaque colours, from 1 (identical) to 21 (black on
+     * white). Anything below 4.5 is not readable body text.
+     *
+     * @param one the first colour to process
+     * @param other the second colour to process
+     * @return the contrast ratio result
+     */
+    private static double contrastRatio(int one, int other) {
+        final double first = relativeLuminance(one);
+        final double second = relativeLuminance(other);
+        return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+    }
+
+    /**
+     * Returns the WCAG relative luminance of an RGB colour.
+     *
+     * @param color the colour to process
+     * @return the relative luminance result
+     */
+    private static double relativeLuminance(int color) {
+        return 0.2126 * channelLuminance((color >> 16) & 0xFF)
+                + 0.7152 * channelLuminance((color >> 8) & 0xFF)
+                + 0.0722 * channelLuminance(color & 0xFF);
+    }
+
+    /**
+     * Linearises one 8-bit sRGB channel, the step WCAG defines before weighting the three.
+     *
+     * @param channel the channel to process
+     * @return the channel luminance result
+     */
+    private static double channelLuminance(int channel) {
+        final double value = channel / 255.0;
+        return value <= 0.03928 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
+    }
+
+    /**
+     * Returns the colour for the timestamp and the delivery mark of a sent bubble.
+     * <p>
+     * Those are smaller than the message body, so they get a dimmer colour - but only where a
+     * dimmer colour is still readable. The two dim tints are made for the two ends of the bubble's
+     * ramp and neither survives the mid-tones it passes through on the way (both fall under 3.5:1
+     * between roughly 40% and 80% delivery), so in that band the secondary text is painted the same
+     * colour as the body. Losing the hierarchy on a message that is part-way delivered beats a
+     * timestamp nobody can read in daylight.
+     *
+     * @param context the Android context used to resolve the colour resources
+     * @param bubble the colour the bubble is painted with
+     * @param bodyColor the colour the message body is painted with
+     * @return the secondary text colour result
+     */
+    private static int secondaryTextColor(android.content.Context context, int bubble,
+                                          int bodyColor) {
+        final int dimOnSolid = androidx.core.content.ContextCompat.getColor(context,
+                R.color.msg_text_sent_dim);
+        if (contrastRatio(bubble, dimOnSolid) >= MIN_TEXT_CONTRAST) {
+            return dimOnSolid;
+        }
+        final int dimOnTint = androidx.core.content.ContextCompat.getColor(context,
+                R.color.msg_text_received_dim);
+        if (contrastRatio(bubble, dimOnTint) >= MIN_TEXT_CONTRAST) {
+            return dimOnTint;
+        }
+        return bodyColor;
+    }
+
+    /**
      * Jumps the list to the newest message once the list carrying it is on screen.
      * <p>
      * Deferred to the next frame rather than run in {@code submitList}'s callback. That callback
@@ -960,6 +1066,59 @@ public class MessagesFragment extends Fragment implements ServerConnectionManage
          * having left the channel.
          */
         private volatile int peerCount = 0;
+
+        /**
+         * The delivery step each row was last painted at, keyed by message id.
+         * <p>
+         * A delivery update re-submits the very same {@link Message} instances, so a diff cannot
+         * compare two versions of an item to find out whether a row changed: both sides read the
+         * cursors as they are <i>after</i> the update and come out equal. What the row is showing
+         * right now is the only reliable record of its previous state, and this is where it is kept.
+         * Written on the main thread at bind time and read by the diff on its worker thread.
+         */
+        private final Map<String, Integer> paintedSteps = new ConcurrentHashMap<>();
+
+        /**
+         * Remembers the step {@code message}'s row was just painted at.
+         *
+         * @param message the message the row shows
+         * @param step the step {@link #bubbleAlpha(int, int)} the row was painted with
+         */
+        void recordPaintedStep(Message message, int step) {
+            paintedSteps.put(message.getId(), step);
+        }
+
+        /**
+         * Whether the row of {@code message} is painted at a different step than {@code step}, i.e.
+         * whether it has to be rebound. A message never painted here counts as different, which is
+         * the safe answer: an off-screen row is bound from scratch when it scrolls in anyway.
+         *
+         * @param message the message the row shows
+         * @param step the step the row would be painted with now
+         * @return the painted step differs result
+         */
+        boolean paintedStepDiffers(Message message, int step) {
+            final Integer painted = paintedSteps.get(message.getId());
+            return painted == null || painted != step;
+        }
+
+        /**
+         * Forgets the painted state of messages the list no longer holds, so a channel read over a
+         * long session cannot grow this map without bound.
+         *
+         * @param messages the messages the list is about to hold, or {@code null} for none
+         */
+        void retainPaintedSteps(@Nullable List<Message> messages) {
+            if (messages == null) {
+                paintedSteps.clear();
+                return;
+            }
+            final Set<String> ids = new HashSet<>();
+            for (final Message message : messages) {
+                ids.add(message.getId());
+            }
+            paintedSteps.keySet().retainAll(ids);
+        }
 
         /**
          * Sets the peer delivery.
@@ -1029,11 +1188,15 @@ public class MessagesFragment extends Fragment implements ServerConnectionManage
                     // so that has to count as a content change or the row never repaints from
                     // grey to normal.
                     && oldItem.isDelivered() == newItem.isDelivered()
-                    // The opacity a row renders with, recomputed for both sides. Comparing the
-                    // recipient count alone is not enough: in a channel whose size just changed,
-                    // the same count can map to a different opacity.
-                    && bubbleAlpha(recipientsOf(oldItem), peerCount)
-                    == bubbleAlpha(recipientsOf(newItem), peerCount);
+                    // The step the row on screen is painted at against the step the cursors would
+                    // paint it at now. Comparing the two items against each other cannot work:
+                    // a delivery update re-submits the same instances and both sides then resolve
+                    // against the cursors as they are after the update, so the diff saw no change
+                    // and the bubble kept its old colour until the row was recycled off-screen.
+                    // The recipient count alone is not enough either: in a channel whose size just
+                    // changed, the same count maps to a different step.
+                    && (!isOwnMessage(newItem)
+                    || !paintedStepDiffers(newItem, bubbleAlpha(recipientsOf(newItem), peerCount)));
         }
     }
 
@@ -1123,6 +1286,24 @@ public class MessagesFragment extends Fragment implements ServerConnectionManage
         }
 
         /**
+         * Drops the painted state of messages that leave the list before handing the list to the
+         * differ, so the record of what is on screen cannot outlive the messages on screen.
+         * <p>
+         * The two-argument form is the one overridden because {@code ListAdapter}'s single-argument
+         * version delegates here, so this covers every submission the screen makes - including the
+         * two that pass a commit callback to scroll to the newest message.
+         *
+         * @param list the messages to display or process
+         * @param commitCallback the callback to run once the updates are dispatched
+         */
+        @Override
+        public void submitList(@Nullable List<Message> list,
+                               @Nullable Runnable commitCallback) {
+            deliveryCallback.retainPaintedSteps(list);
+            super.submitList(list, commitCallback);
+        }
+
+        /**
          * Returns the item view type.
          *
          * @param position the item position in the adapter
@@ -1130,11 +1311,7 @@ public class MessagesFragment extends Fragment implements ServerConnectionManage
          */
         @Override
         public int getItemViewType(int position) {
-            Message message = getItem(position);
-            if (message.getSender() != null && message.getSender().equalsIgnoreCase("You")) {
-                return VIEW_TYPE_SENT;
-            }
-            return VIEW_TYPE_RECEIVED;
+            return isOwnMessage(getItem(position)) ? VIEW_TYPE_SENT : VIEW_TYPE_RECEIVED;
         }
 
         /**
@@ -1177,20 +1354,34 @@ public class MessagesFragment extends Fragment implements ServerConnectionManage
                 final int recipients = recipientsOf(message);
                 final var context = holder.itemView.getContext();
 
-                // A message the server has not accepted yet is greyed to match its mark, so the
-                // two read as one state rather than a bright bubble claiming a send that has not
-                // landed. Colour and background are set on every bind because rows are recycled.
-                sentHolder.binding.textMessageBody.setTextColor(
-                        androidx.core.content.ContextCompat.getColor(context,
-                                accepted ? R.color.msg_text_sent : R.color.msg_text_unsent));
-
-                // The bubble fills in as recipients pick the message up: fully transparent until
-                // the first one has it, then opaque enough to read the text against, up to fully
-                // solid once every other member of the channel has it. Interpolating against the
+                // The bubble fills in as recipients pick the message up: the light tint until the
+                // first one has it, a deeper indigo with every further member, up to fully solid
+                // once every other member of the channel has it. Interpolating against the
                 // channel's member count rather than a fixed number is what makes a two-member
                 // channel reach solid rather than crawling towards it.
-                sentHolder.binding.cardMessageBubble.setCardBackgroundColor(
-                        bubbleColor(context, accepted, recipients, deliveryCallback.peerCount()));
+                final int bubble = bubbleColor(context, accepted, recipients,
+                        deliveryCallback.peerCount());
+                sentHolder.binding.cardMessageBubble.setCardBackgroundColor(bubble);
+
+                // Colour and background are set on every bind because rows are recycled, and the
+                // step is recorded so the next delivery update's diff can tell that this row has
+                // to be repainted.
+                deliveryCallback.recordPaintedStep(message,
+                        bubbleAlpha(recipients, deliveryCallback.peerCount()));
+
+                // The text colour follows the background it is drawn on rather than the delivery
+                // state. The bubble is a light tint while nobody has the message and only reaches
+                // the brand indigo once everybody does, and white text on that tint measures about
+                // 1.1:1 - unreadable at any brightness and hopeless outdoors in daylight. A message
+                // the server has not accepted keeps its own dimmer colour, which stays legible on
+                // the solid bubble it paints with.
+                final int bodyTextColor = betterTextColor(context, bubble,
+                        R.color.msg_text_received,
+                        accepted ? R.color.msg_text_sent : R.color.msg_text_unsent);
+                sentHolder.binding.textMessageBody.setTextColor(bodyTextColor);
+                final int secondaryColor = secondaryTextColor(context, bubble, bodyTextColor);
+                sentHolder.binding.textMessageTime.setTextColor(secondaryColor);
+                sentHolder.binding.textMessageStatus.setTextColor(secondaryColor);
 
                 final int statusText = recipients > 0 ? R.string.message_status_delivered
                         : accepted ? R.string.message_status_sent
