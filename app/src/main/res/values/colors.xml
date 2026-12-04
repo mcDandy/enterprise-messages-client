@@ -31,9 +31,9 @@
 
     <color name="msg_bubble_sent">#4F46E5</color>
     <color name="msg_bubble_sent_unack">#E0E7FF</color>
+    <color name="msg_bubble_sent_pending">#9BA0C8</color>
     <color name="msg_text_sent">#FFFFFF</color>
     <color name="msg_text_sent_dim">#D9D8FB</color>
-    <color name="msg_text_unsent">#D9D8FB</color>
 
     <color name="msg_bubble_received">#F1F5F9</color>
     <color name="msg_text_received">#0F172A</color>

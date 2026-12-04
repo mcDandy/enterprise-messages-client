@@ -581,12 +581,14 @@ public class MessagesFragment extends Fragment implements ServerConnectionManage
         Message sent = new Message(messageId, text, "You", System.currentTimeMillis(), true);
         List<Message> updated = new ArrayList<>(adapter.getCurrentList());
         updated.add(sent);
+        adapter.submitList(updated);
         scrollToLatest(updated.size() - 1);
 
-        // The server queues the encrypted message for other channel members, not back to the sender.
-        connectionManager.sendChatMessage(text);
-
         inputField.setText("");
+        if (binding == null) {
+            return;
+        }
+        binding.getRoot().post(() -> connectionManager.sendChatMessage(text));
     }
 
     /**
@@ -627,6 +629,7 @@ public class MessagesFragment extends Fragment implements ServerConnectionManage
         }
         List<Message> updated = new ArrayList<>(adapter.getCurrentList());
         updated.add(message);
+        adapter.submitList(updated);
         scrollToLatest(updated.size() - 1);
         sendReadReceiptForLatest();
     }
@@ -888,10 +891,15 @@ public class MessagesFragment extends Fragment implements ServerConnectionManage
     }
 
     /**
-     * Returns the bubble color for sent messages, tinted lighter when unacknowledged and full solid when acknowledged by all.
+     * Returns the bubble colour for a message this device wrote.
+     * <p>
+     * A message the server has not taken yet is painted its own drained colour rather than the
+     * solid brand indigo. It used to be painted solid, which made the one state that has gone
+     * nowhere look identical to the one state that has reached everybody - the two states a user
+     * compares most, told apart only by an eleven-point check mark.
      *
-     * @param context the Android context used to access application resources and services
-     * @param accepted whether the operation was accepted
+     * @param context the Android context used to resolve the colour resources
+     * @param accepted whether the server has taken the message
      * @param recipients the recipients associated with the message
      * @param peerCount the number of other members in the channel
      * @return the bubble color result
@@ -901,7 +909,8 @@ public class MessagesFragment extends Fragment implements ServerConnectionManage
         final int solid = androidx.core.content.ContextCompat.getColor(context,
                 R.color.msg_bubble_sent);
         if (!accepted) {
-            return solid;
+            return androidx.core.content.ContextCompat.getColor(context,
+                    R.color.msg_bubble_sent_pending);
         }
         final int lightTint = androidx.core.content.ContextCompat.getColor(context,
                 R.color.msg_bubble_sent_unack);
@@ -1370,14 +1379,14 @@ public class MessagesFragment extends Fragment implements ServerConnectionManage
                         bubbleAlpha(recipients, deliveryCallback.peerCount()));
 
                 // The text colour follows the background it is drawn on rather than the delivery
-                // state. The bubble is a light tint while nobody has the message and only reaches
-                // the brand indigo once everybody does, and white text on that tint measures about
-                // 1.1:1 - unreadable at any brightness and hopeless outdoors in daylight. A message
-                // the server has not accepted keeps its own dimmer colour, which stays legible on
-                // the solid bubble it paints with.
+                // state, because the bubble is not one colour: it is drained grey while the server
+                // has not taken the message, a light tint while nobody else has it, and the brand
+                // indigo only once everybody does. White on that tint measured about 1.1:1 -
+                // unreadable at any brightness and hopeless outdoors in daylight - so the two
+                // candidates are weighed against the resolved background instead of being picked
+                // from the state.
                 final int bodyTextColor = betterTextColor(context, bubble,
-                        R.color.msg_text_received,
-                        accepted ? R.color.msg_text_sent : R.color.msg_text_unsent);
+                        R.color.msg_text_received, R.color.msg_text_sent);
                 sentHolder.binding.textMessageBody.setTextColor(bodyTextColor);
                 final int secondaryColor = secondaryTextColor(context, bubble, bodyTextColor);
                 sentHolder.binding.textMessageTime.setTextColor(secondaryColor);
