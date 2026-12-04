@@ -87,11 +87,14 @@ then
     exit
 fi
 
-# setum emus
-echo "starting 2 emulators"
+# setup emus, if user wishes to run tests on emulators, we will start them up
+if [[ $2 -ne "--no-emu-startup" ]]
+then
+    echo "starting 2 emulators"
 
-$android emulator start small_phone
-$android emulator start medium_phone
+    $android emulator start small_phone
+    $android emulator start medium_phone
+fi
 
 if [[ $1 == "goal:build" ]];
 then
