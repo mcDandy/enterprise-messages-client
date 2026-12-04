@@ -50,22 +50,7 @@ public class DmChannelsFragment extends Fragment {
         binding = FragmentDmChannelsBinding.inflate(inflater, container, false);
         viewModel = new ViewModelProvider(requireActivity()).get(DmChannelsViewModel.class);
 
-        adapter = new DmChannelAdapter(new OnDmClickListener() {
-            @Override
-            public void onDmClicked(DmChannelItem dmItem) {
-                Bundle args = new Bundle();
-                args.putLong("serverId", dmItem.getServerId());
-                args.putString("roomId", dmItem.getRoomId());
-                args.putString("roomName", dmItem.getPeerName() != null && !dmItem.getPeerName().isEmpty() ? dmItem.getPeerName() : dmItem.getRoomName());
-                NavController navController = NavHostFragment.findNavController(DmChannelsFragment.this);
-                navController.navigate(R.id.action_dm_to_messages, args);
-            }
-
-            @Override
-            public void onDmLongClicked(DmChannelItem dmItem) {
-                showDmOptionsDialog(dmItem);
-            }
-        });
+        adapter = new DmChannelAdapter(this::openDm);
 
         binding.recyclerviewDmChannels.setAdapter(adapter);
 
@@ -98,6 +83,16 @@ public class DmChannelsFragment extends Fragment {
         pollHandler.removeCallbacks(pollRunnable);
     }
 
+    /** Opens the message history of one DM channel. */
+    private void openDm(DmChannelItem dmItem) {
+        Bundle args = new Bundle();
+        args.putLong("serverId", dmItem.getServerId());
+        args.putString("roomId", dmItem.getRoomId());
+        args.putString("roomName", dmItem.getPeerName() != null && !dmItem.getPeerName().isEmpty() ? dmItem.getPeerName() : dmItem.getRoomName());
+        NavController navController = NavHostFragment.findNavController(DmChannelsFragment.this);
+        navController.navigate(R.id.action_dm_to_messages, args);
+    }
+
     private void showStartDmDialog() {
         final EditText input = new EditText(requireContext());
         input.setHint("Enter User ID");
@@ -114,12 +109,7 @@ public class DmChannelsFragment extends Fragment {
                             @Override
                             public void onResult(DmChannelItem dmItem) {
                                 viewModel.loadDmChannels();
-                                Bundle args = new Bundle();
-                                args.putLong("serverId", dmItem.getServerId());
-                                args.putString("roomId", dmItem.getRoomId());
-                                args.putString("roomName", dmItem.getPeerName() != null && !dmItem.getPeerName().isEmpty() ? dmItem.getPeerName() : dmItem.getRoomName());
-                                NavController navController = NavHostFragment.findNavController(DmChannelsFragment.this);
-                                navController.navigate(R.id.action_dm_to_messages, args);
+                                openDm(dmItem);
                                 Toast.makeText(requireContext(), "DM channel ready", Toast.LENGTH_SHORT).show();
                             }
 
@@ -133,44 +123,6 @@ public class DmChannelsFragment extends Fragment {
                     }
                 })
                 .setNegativeButton("Cancel", (dialog, which) -> dialog.dismiss())
-                .show();
-    }
-
-    private void showDmOptionsDialog(DmChannelItem dmItem) {
-        final String deleteLabel = getString(R.string.action_delete);
-        new MaterialAlertDialogBuilder(requireContext())
-                .setTitle(dmItem.getPeerName() != null && !dmItem.getPeerName().isEmpty() ? dmItem.getPeerName() : dmItem.getRoomName())
-                .setItems(new String[]{deleteLabel}, (dialog, which) -> {
-                    if (which == 0) {
-                        showDeleteDmConfirmationDialog(dmItem);
-                    }
-                })
-                .show();
-    }
-
-    private void showDeleteDmConfirmationDialog(DmChannelItem dmItem) {
-        long channelId = ServerConnectionManager.parseChannelId(dmItem.getRoomId());
-        String displayName = dmItem.getPeerName() != null && !dmItem.getPeerName().isEmpty() ? dmItem.getPeerName() : dmItem.getRoomName();
-        new MaterialAlertDialogBuilder(requireContext())
-                .setTitle(R.string.dialog_delete_channel_title)
-                .setMessage(getString(R.string.dialog_delete_channel_message, displayName))
-                .setPositiveButton(R.string.action_delete, (dialog, which) -> {
-                    viewModel.deleteChannel(channelId, new ServerConnectionManager.Callback<>() {
-                        @Override
-                        public void onResult(Void result) {
-                            if (!isAdded()) return;
-                            Toast.makeText(requireContext(), "Conversation deleted", Toast.LENGTH_SHORT).show();
-                            viewModel.loadDmChannels();
-                        }
-
-                        @Override
-                        public void onFailure(String error) {
-                            if (!isAdded()) return;
-                            Toast.makeText(requireContext(), error, Toast.LENGTH_LONG).show();
-                        }
-                    });
-                })
-                .setNegativeButton(R.string.action_cancel, (dialog, which) -> dialog.dismiss())
                 .show();
     }
 
@@ -207,10 +159,6 @@ public class DmChannelsFragment extends Fragment {
             String displayName = item.getPeerName() != null && !item.getPeerName().isEmpty() ? item.getPeerName() : item.getRoomName();
             holder.textView.setText(displayName);
             holder.itemView.setOnClickListener(v -> listener.onDmClicked(item));
-            holder.itemView.setOnLongClickListener(v -> {
-                listener.onDmLongClicked(item);
-                return true;
-            });
         }
     }
 
@@ -223,8 +171,8 @@ public class DmChannelsFragment extends Fragment {
         }
     }
 
+    @FunctionalInterface
     interface OnDmClickListener {
         void onDmClicked(DmChannelItem item);
-        void onDmLongClicked(DmChannelItem item);
     }
 }
