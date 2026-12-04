@@ -42,7 +42,13 @@ public class ServerViewItem {
     private final String type;
     private final boolean isAdmin;
     private final int drawableId;
-    private int unreadCount;
+    /**
+     * How many of this server's channels hold a message this device has not read, as the server's
+     * own read cursors reported it. Final because the count is the server's answer and not the
+     * device's guess: opening a server shows its conversations without reading any of them, so
+     * zeroing it locally would only hide the badge until the next refresh put it back.
+     */
+    private final int unreadCount;
     public ServerViewItem(long serverId, String text, String type, boolean isAdmin, int drawableId, int unreadCount) {
         this.serverId = serverId;
         this.text = text;
@@ -131,15 +137,6 @@ public class ServerViewItem {
      */
     public int getUnreadCount() {
         return unreadCount;
-    }
-
-    /**
-     * Sets the unread count.
-     *
-     * @param unreadCount the number of unread messages
-     */
-    public void setUnreadCount(int unreadCount) {
-        this.unreadCount = unreadCount;
     }
 
     /**

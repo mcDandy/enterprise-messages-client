@@ -12,7 +12,12 @@ public class Room {
 
     private final String id;
     private final String name;
-    private boolean hasNewMessages;
+    /**
+     * Whether the server's own read cursors report a message of this channel that this device has
+     * not read. Final because it is the server's answer rather than a guess made here: the channel
+     * is marked read by opening it, which sends the receipt, and the next listing carries that back.
+     */
+    private final boolean hasNewMessages;
 
     public Room(String id, String name, boolean hasNewMessages) {
         this.id = id;
@@ -51,12 +56,4 @@ public class Room {
         return hasNewMessages;
     }
 
-    /**
-     * Sets the has new messages.
-     *
-     * @param hasNewMessages whether the room has unread messages
-     */
-    public void setHasNewMessages(boolean hasNewMessages) {
-        this.hasNewMessages = hasNewMessages;
-    }
 }

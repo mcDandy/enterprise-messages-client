@@ -203,6 +203,18 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
      */
     private volatile long highestKnownMessageId = -1L;
     /**
+     * Whether this device still has unread messages in each channel it has been listed in, as the
+     * server's own cursors reported it the last time this device asked.
+     * <p>
+     * Cached rather than re-read on every three-second refresh, and dropped on exactly the two
+     * events that can change the server's answer: a message arriving in that channel, and this
+     * device reporting a newer read cursor. Between those two the server cannot have changed its
+     * mind, so the cache never serves a stale verdict - it only avoids asking the same question
+     * twice. A channel whose listing could not be read is not cached at all, so a network hiccup
+     * does not paint that channel read for the rest of the session.
+     */
+    private final Map<Long, Boolean> unreadByChannel = new ConcurrentHashMap<>();
+    /**
      * Each channel's peer delivery state: how far its other members have acknowledged, and how many
      * of them there are. The server broadcasts one member's cursors to every online member of the
      * channel, and the {@code userId} in the frame names the member the cursors belong to, not the
@@ -703,6 +715,100 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
     }
 
     /**
+     * Reads this device's unread state out of a member listing it already holds.
+     * <p>
+     * The server's member listing carries this device's own row next to the peers', and that row
+     * carries both of its cursors: everything up to {@code lastDeliveredMessageId} has reached this
+     * device, and everything up to {@code lastReadMessageId} it has reported as read. The first
+     * being ahead of the second is exactly "there is something here I have not looked at", and
+     * unlike a counter kept on the device it stays correct for messages that arrived while this
+     * device was offline.
+     *
+     * @param members the member listing of one channel, or {@code null} when it could not be read
+     * @param myUserId the id this device's account has on the server
+     * @return whether this device has messages of this channel it has not read
+     */
+    private static boolean hasUnreadForMe(final JSONArray members, final long myUserId) {
+        if (members == null || myUserId < 0) {
+            return false;
+        }
+        for (int i = 0; i < members.length(); i++) {
+            final JSONObject member = members.optJSONObject(i);
+            if (member == null || member.optLong("userId", -1L) != myUserId) {
+                continue;
+            }
+            return member.optLong("lastDeliveredMessageId", 0L)
+                    > member.optLong("lastReadMessageId", 0L);
+        }
+        // No row of ours: this device is not a member, or the server changed the shape of the
+        // listing. Neither is a channel worth advertising.
+        return false;
+    }
+
+    /**
+     * Whether this device has unread messages in {@code channelId}. Background thread only - it is
+     * a REST call whenever the answer is not already known.
+     *
+     * @param channelId the channel to ask about
+     * @param myUserId the id this device's account has on the server
+     * @return whether this device has something unread there
+     */
+    private boolean hasUnreadInChannel(final long channelId, final long myUserId) {
+        final Boolean cached = unreadByChannel.get(channelId);
+        if (cached != null) {
+            return cached;
+        }
+        try {
+            final RestResponse response = executeGet(
+                    String.format(Locale.US, "/api/channels/%d/members", channelId));
+            final JSONArray members = response.asJsonArray();
+            if (!response.isSuccessful() || members == null) {
+                return false;
+            }
+            final boolean unread = hasUnreadForMe(members, myUserId);
+            unreadByChannel.put(channelId, unread);
+            return unread;
+        } catch (final Exception e) {
+            Log.d(TAG, "Could not read the unread state of channel " + channelId);
+            return false;
+        }
+    }
+
+    /**
+     * How many channels of {@code serverId} hold a message this device has not read. Background
+     * thread only; the per-channel answers come from the cache wherever they are already known.
+     *
+     * @param serverId the virtual server to count over
+     * @param myUserId the id this device's account has on the server
+     * @return the number of channels of that server with something unread
+     */
+    private int unreadChannelCountOfServer(final long serverId, final long myUserId) {
+        try {
+            final RestResponse response = executeGet(String.format(
+                    Locale.US, "/api/servers/%d/channels/my", serverId));
+            final JSONArray channels = response.asJsonArray();
+            if (!response.isSuccessful() || channels == null) {
+                return 0;
+            }
+            int unread = 0;
+            for (int i = 0; i < channels.length(); i++) {
+                final JSONObject channel = channels.optJSONObject(i);
+                if (channel == null) {
+                    continue;
+                }
+                final long channelId = channel.optLong("id", -1L);
+                if (channelId >= 0 && hasUnreadInChannel(channelId, myUserId)) {
+                    unread++;
+                }
+            }
+            return unread;
+        } catch (final Exception e) {
+            Log.d(TAG, "Could not read the unread state of server " + serverId);
+            return 0;
+        }
+    }
+
+    /**
      * Lists the virtual servers the user is a member of ({@code GET /api/servers}) together with
      * whether he administers each of them, which is what the UI gates its mutations on.
      * <p>
@@ -761,9 +867,10 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                     }
 
                     final boolean isAdmin = isUserAdminOfServer(serverId, myUserId);
+                    final int unreadChannels = unreadChannelCountOfServer(serverId, myUserId);
 
                     servers.add(new ServerViewItem(serverId, name, type, isAdmin,
-                            ServerViewItem.avatarDrawableForIndex(i)));
+                            ServerViewItem.avatarDrawableForIndex(i), unreadChannels));
                 }
 
                 if (!directServerFound) {
@@ -1172,6 +1279,12 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                         final RestResponse membersResp = executeGet(String.format(Locale.US, "/api/channels/%d/members", channelId));
                         final JSONArray members = membersResp.asJsonArray();
                         if (membersResp.isSuccessful() && members != null) {
+                            // This listing is already in hand, so the unread state of this channel
+                            // costs nothing here. Publishing it also lets the servers list count
+                            // this channel without asking the server a second time.
+                            final boolean unreadHere = hasUnreadForMe(members, myUserId);
+                            unreadByChannel.put(channelId, unreadHere);
+
                             long peerUserId = -1L;
                             String peerName = "";
                             for (int m = 0; m < members.length(); m++) {
@@ -1202,7 +1315,7 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                                     peerName = resolveUserName(peerUserId);
                                 }
                                 dmChannels.add(new DmChannelItem(serverId, String.format(Locale.US, "%d", channelId),
-                                        channelName, peerUserId, peerName));
+                                        channelName, peerUserId, peerName, unreadHere));
                             } else if (SERVER_TYPE_DIRECT.equalsIgnoreCase(sType)) {
                                 String roomIdStr = String.format(Locale.US, "%d", channelId);
                                 if (seenRoomIds.contains(roomIdStr)) {
@@ -1210,7 +1323,7 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                                 }
                                 seenRoomIds.add(roomIdStr);
                                 dmChannels.add(new DmChannelItem(serverId, roomIdStr,
-                                        channelName, -1L, channelName));
+                                        channelName, -1L, channelName, unreadHere));
                             }
                         }
                     }
@@ -1568,6 +1681,7 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                     return;
                 }
 
+                final long myUserId = resolveUserId();
                 List<Room> rooms = new ArrayList<>();
                 for (int i = 0; i < channelsArray.length(); i++) {
                     final JSONObject obj = channelsArray.optJSONObject(i);
@@ -1585,7 +1699,7 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
 
                     // A room carries no key on purpose: the key lives in ChannelKeyRegistry, sealed, and is
                     // never a value that travels through navigation arguments or a log line.
-                    rooms.add(new Room(id, name));
+                    rooms.add(new Room(id, name, hasUnreadInChannel(channelId, myUserId)));
                 }
                 mainHandler.post(() -> callback.onResult(rooms));
             } catch (Exception e) {
@@ -2590,6 +2704,11 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
      * @param channelId the identifier of the channel the message belongs to
      */
     private void notifyChannelActivity(final long channelId) {
+        // Whatever the server said about this channel is out of date from now on: there is a newer
+        // message in it. Dropped rather than set to true, so the next listing re-reads the server's
+        // own cursors instead of this device guessing.
+        unreadByChannel.remove(channelId);
+
         if (isChannelVisible(channelId)) {
             return;
         }
@@ -4120,6 +4239,9 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
             ByteBuffer payload = ByteBuffer.allocate(Long.BYTES);
             payload.putLong(messageId);
             webSocketClient.sendPacketAsync(new Packet(Packet.TYPE_READ, payload.array()));
+            // The server's answer about this channel is about to change, so the cached verdict is
+            // dropped rather than assumed read: the receipt can still fail to reach the server.
+            unreadByChannel.remove(channelId);
             Log.d(TAG, "Sent READ receipt for message " + messageId + " in channel " + channelId);
         } catch (Exception e) {
             Log.e(TAG, "Failed to send read receipt", e);
@@ -4151,6 +4273,9 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
         keyRequestCount.clear();
         askedServerRows.clear();
         appliedKeyOffers.clear();
+        // Another account on this device has its own read cursors, so nothing this account was
+        // told about unread channels carries over.
+        unreadByChannel.clear();
         webSocketClient.disconnect();
     }
 

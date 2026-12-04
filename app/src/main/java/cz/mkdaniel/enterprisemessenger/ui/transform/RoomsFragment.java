@@ -82,8 +82,9 @@ public class RoomsFragment extends Fragment {
              */
             @Override
             public void onRoomClicked(Room room) {
-                // When clicked, clear new messages indicator
-                room.setHasNewMessages(false);
+                // The unread mark is deliberately not cleared here. Opening a channel sends the read
+                // receipt, the server moves the cursor, and the next listing reports the channel
+                // read; clearing it locally would only blank the row until that answer arrived.
 
                 // Navigate to the Messages screen for this room; no address travels with it, the
                 // physical server is fixed, only the channel is selected here.

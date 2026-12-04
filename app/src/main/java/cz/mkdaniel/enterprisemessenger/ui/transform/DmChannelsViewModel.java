@@ -42,17 +42,9 @@ public class DmChannelsViewModel extends AndroidViewModel {
                 new ServerConnectionManager.Callback<>() {
                     @Override
                     public void onResult(List<DmChannelItem> dmChannels) {
-                        List<DmChannelItem> current = mItems.getValue();
-                        if (current != null && dmChannels != null) {
-                            for (DmChannelItem previous : current) {
-                                for (DmChannelItem fresh : dmChannels) {
-                                    if (fresh.getServerId() == previous.getServerId()
-                                            && fresh.getRoomId().equals(previous.getRoomId())) {
-                                        fresh.setHasNewMessages(previous.hasNewMessages());
-                                    }
-                                }
-                            }
-                        }
+                        // No carry-over of the unread flag from the list being replaced: it now
+                        // comes from the server's own read cursors, so keeping the old value would
+                        // leave a conversation badged after it had been opened and read.
                         mItems.setValue(dmChannels == null ? new ArrayList<>() : dmChannels);
                     }
 

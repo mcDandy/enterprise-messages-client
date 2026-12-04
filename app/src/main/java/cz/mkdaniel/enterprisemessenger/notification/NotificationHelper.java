@@ -142,6 +142,10 @@ public class NotificationHelper {
                 .setContentText(countText)
                 .setStyle(new NotificationCompat.BigTextStyle().bigText(contentText))
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                // The lists repost this notification on every refresh while a channel stays
+                // unread, and each repost replaces the same notification. Without this the phone
+                // would buzz again every few seconds about a message the user has already seen.
+                .setOnlyAlertOnce(true)
                 .setContentIntent(pendingIntent)
                 .setAutoCancel(true);
 

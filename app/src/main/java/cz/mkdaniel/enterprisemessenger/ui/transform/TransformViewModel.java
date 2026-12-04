@@ -74,20 +74,10 @@ public class TransformViewModel extends AndroidViewModel {
                      */
                     @Override
                     public void onResult(List<ServerViewItem> servers) {
-                        List<ServerViewItem> current = mItems.getValue();
-
-                        // The unread badges live in the UI only; carry them over the reload so a
-                        // refresh does not silently mark unread servers as read.
-                        if (current != null && servers != null) {
-                            for (ServerViewItem previous : current) {
-                                for (ServerViewItem fresh : servers) {
-                                    if (fresh.getServerId() == previous.getServerId()) {
-                                        fresh.setUnreadCount(previous.getUnreadCount());
-                                    }
-                                }
-                            }
-                        }
-
+                        // No carry-over of the unread count from the list being replaced: the count
+                        // now comes from the server's own read cursors, so carrying the old one
+                        // forward would keep a server badged after every channel in it had been
+                        // read, which is the opposite of what the badge is for.
                         mItems.setValue(servers == null ? new ArrayList<>() : servers);
                     }
 

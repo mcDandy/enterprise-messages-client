@@ -10,7 +10,12 @@ public class DmChannelItem {
     private final String roomName;
     private final long peerUserId;
     private final String peerName;
-    private boolean hasNewMessages;
+    /**
+     * Whether the server's own read cursors report a message of this conversation that this device
+     * has not read. Final because it is the server's answer rather than a guess made here: the
+     * conversation is marked read by opening it, and the next listing carries that back.
+     */
+    private final boolean hasNewMessages;
 
     public DmChannelItem(long serverId, String roomId, String roomName, long peerUserId, String peerName, boolean hasNewMessages) {
         this.serverId = serverId;
@@ -47,9 +52,5 @@ public class DmChannelItem {
 
     public boolean hasNewMessages() {
         return hasNewMessages;
-    }
-
-    public void setHasNewMessages(boolean hasNewMessages) {
-        this.hasNewMessages = hasNewMessages;
     }
 }

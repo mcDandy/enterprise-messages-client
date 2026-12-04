@@ -1,5 +1,6 @@
 package cz.mkdaniel.enterprisemessenger.ui.transform;
 
+import android.graphics.Typeface;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -10,7 +11,6 @@ import android.widget.EditText;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.NavController;
@@ -158,6 +158,10 @@ public class DmChannelsFragment extends Fragment {
             DmChannelItem item = getItem(position);
             String displayName = item.getPeerName() != null && !item.getPeerName().isEmpty() ? item.getPeerName() : item.getRoomName();
             holder.textView.setText(displayName);
+            // Bold while the server's own cursors say this device has messages of this
+            // conversation it has not read - the same affordance the channels and servers lists use.
+            holder.textView.setTypeface(null,
+                    item.hasNewMessages() ? Typeface.BOLD : Typeface.NORMAL);
             holder.itemView.setOnClickListener(v -> listener.onDmClicked(item));
         }
     }

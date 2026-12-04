@@ -21,15 +21,18 @@ public class ServerViewItemTest {
         assertEquals(R.drawable.avatar_1, ServerViewItem.avatarDrawableForIndex(16));
     }
 
+    /**
+     * The count is the server's answer about read cursors, so it arrives through the constructor
+     * and cannot be rewritten by the list. Opening a server shows its conversations without reading
+     * any of them, and a badge the row could clear itself would go blank on every tap.
+     */
     @Test
-    public void unreadBadgeTracksPositiveCounts() {
-        ServerViewItem item = new ServerViewItem(7L, "Engineering", "ORGANIZATION",
-                true, R.drawable.avatar_1);
-
-        assertFalse(item.hasUnread());
-        item.setUnreadCount(2);
-        assertTrue(item.hasUnread());
-        item.setUnreadCount(0);
-        assertFalse(item.hasUnread());
+    public void unreadBadgeFollowsTheCountTheServerReported() {
+        assertFalse(new ServerViewItem(7L, "Engineering", "ORGANIZATION",
+                true, R.drawable.avatar_1).hasUnread());
+        assertFalse(new ServerViewItem(7L, "Engineering", "ORGANIZATION",
+                true, R.drawable.avatar_1, 0).hasUnread());
+        assertTrue(new ServerViewItem(7L, "Engineering", "ORGANIZATION",
+                true, R.drawable.avatar_1, 2).hasUnread());
     }
 }

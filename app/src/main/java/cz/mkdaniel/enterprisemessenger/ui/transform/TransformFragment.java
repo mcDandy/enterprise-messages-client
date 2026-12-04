@@ -121,8 +121,11 @@ public class TransformFragment extends Fragment {
                     public void onServerClicked(ServerViewItem server) {
                         // Cancel notification for this server when user opens it
                         NotificationHelper.cancelNotificationForServer(requireContext(), server.getText());
+                        // The unread count is deliberately not zeroed here: opening a server shows
+                        // its conversations, it reads none of them, and the count is the server's
+                        // answer about read cursors. Clearing it locally would only hide the badge
+                        // until the next refresh put it back.
                         if (server.getType() != null && server.getType().equalsIgnoreCase("DIRECT")) {
-                            server.setUnreadCount(0);
                             NavController navController = NavHostFragment.findNavController(TransformFragment.this);
                             navController.navigate(R.id.action_transform_to_dm);
                         } else {
@@ -146,18 +149,13 @@ public class TransformFragment extends Fragment {
                 R.string.dialog_create_server_title, R.string.hint_server_name,
                 R.string.action_add, null));
 
-        transformViewModel.getItems().observe(getViewLifecycleOwner(), items -> {
-            adapter.submitList(items);
-
-            // Trigger system notifications for servers with unread messages (showing number of messages & server)
-            if (items != null) {
-                for (ServerViewItem item : items) {
-                    if (item.hasUnread()) {
-                        NotificationHelper.showMessageNotification(requireContext(), item.getText(), item.getUnreadCount());
-                    }
-                }
-            }
-        });
+        // No notification is posted from this observer, as it used to be. It runs on every
+        // three-second refresh, so posting per server would repost the same notification for as
+        // long as anything stayed unread, and it reported "N new messages" about a count that
+        // means channels. Notifications come from the socket instead, once per channel and with a
+        // deep link to the chat holding the message; see ServerConnectionManager's
+        // notifyChannelActivity. The unread count on this list is a badge, not a notifier.
+        transformViewModel.getItems().observe(getViewLifecycleOwner(), adapter::submitList);
 
         // A rejected request - typically 403 from a mutation the server's role check refused.
         transformViewModel.getErrorMessage().observe(getViewLifecycleOwner(), message -> {
@@ -419,8 +417,6 @@ public class TransformFragment extends Fragment {
      * @param item the item displayed by this row
      */
     private void openServer(ServerViewItem item) {
-        item.setUnreadCount(0);
-
         NavController navController = NavHostFragment.findNavController(this);
         Bundle args = new Bundle();
         args.putLong("serverId", item.getServerId());
@@ -605,10 +601,7 @@ public class TransformFragment extends Fragment {
                             null));
 
             // Click listener
-            holder.itemView.setOnClickListener(v -> {
-                item.setUnreadCount(0); // clear unread status on click
-                clickListener.onServerClicked(item);
-            });
+            holder.itemView.setOnClickListener(v -> clickListener.onServerClicked(item));
 
             // Long click listener for switch/rename/delete options
             holder.itemView.setOnLongClickListener(v -> {
