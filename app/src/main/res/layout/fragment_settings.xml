@@ -42,10 +42,10 @@
                         android:id="@+id/text_settings"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:text="@string/heading_account"
                         android:textColor="@color/text_primary"
                         android:textSize="22sp"
-                        android:textStyle="bold"
-                        tools:text="Settings"/>
+                        android:textStyle="bold"/>
 
                 <TextView
                         android:id="@+id/text_logged_user"

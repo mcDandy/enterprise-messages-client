@@ -75,7 +75,7 @@ public class SettingsFragmentInstrumentedTest {
     @Test
     public void loggedOutSettingsHidesCachedProfileValues() {
         onView(withId(R.id.text_settings))
-                .check(matches(withText("This is settings fragment")));
+                .check(matches(withText(R.string.heading_account)));
         onView(withId(R.id.text_logged_user))
                 .check(matches(withText(R.string.text_not_logged_in)));
         onView(withId(R.id.text_display_name))
