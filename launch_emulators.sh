@@ -92,6 +92,8 @@ if [[ -z "${2:-}" || "$2" != "--no-emu-startup" ]] # $2 && $2 -ne "--no-emu-star
 then
     echo "starting 2 emulators"
 
+    $android emulator create small_phone
+    $android emulator create medium_phone
     $android emulator start small_phone
     $android emulator start medium_phone
 fi
