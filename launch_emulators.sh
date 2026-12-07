@@ -222,7 +222,7 @@ then
 	-e class cz.mkdaniel.enterprisemessenger.TwoEmulatorMessageFlowTest#twoEmulatorMessageFlow \
 	-e role receiver \
 	-e runId run-001 \
-	-e username android_user3 \
+	-e username second \
     	-e password secret \
 	-e serverName "test_servver" \
 	-e channelName "test" \
@@ -230,7 +230,7 @@ then
     receiver_pid=$!
     $adb -s emulator-5554 shell am instrument -w \
 	-e class cz.mkdaniel.enterprisemessenger.TwoEmulatorMessageFlowTest#twoEmulatorMessageFlow \
-	-e username android_user2 \
+	-e username first \
     	-e password secret \
 	-e serverName "test_servver" \
 	-e role sender \
@@ -258,7 +258,7 @@ then
 	-e class cz.mkdaniel.enterprisemessenger.ChannelKeyRotationTest#channelKeyRotationAfterAddAndRemove \
 	-e role administrator \
 	-e runId "$run_id" \
-	-e username android_user2 \
+	-e username first \
 	-e password secret \
 	-e memberUserId 3 \
 	"$test_component" &
@@ -268,7 +268,7 @@ then
 	-e class cz.mkdaniel.enterprisemessenger.ChannelKeyRotationTest#channelKeyRotationAfterAddAndRemove \
 	-e role member \
 	-e runId "$run_id" \
-	-e username android_user3 \
+	-e username second \
 	-e password secret \
 	"$test_component" &
 

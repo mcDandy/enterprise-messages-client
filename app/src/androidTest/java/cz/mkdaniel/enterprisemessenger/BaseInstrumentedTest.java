@@ -34,7 +34,7 @@ import static androidx.test.espresso.matcher.ViewMatchers.withText;
  */
 public abstract class BaseInstrumentedTest {
     private static final long WAIT_TIMEOUT_MS = 30_000L;
-    protected static final String DEFAULT_USERNAME = "android_user2";
+    protected static final String DEFAULT_USERNAME = "first";
     protected static final String DEFAULT_PASSWORD = "secret";
 
     @Rule
