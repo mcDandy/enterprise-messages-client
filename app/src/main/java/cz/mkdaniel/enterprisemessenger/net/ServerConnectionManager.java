@@ -4113,7 +4113,8 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                 int statusCode = regResponse.code();
                 String serverMsg = "";
                 if (resObj != null) {
-                    serverMsg = resObj.optString("message", resObj.optString("error", ""));
+                    serverMsg = resObj.optString("detail",
+                            resObj.optString("message", resObj.optString("error", "")));
                 }
 
                 Log.w(TAG, "Registration failed with HTTP " + statusCode + ", body: " + resStr + (serverMsg.isEmpty() ? "" : ": " + serverMsg));
@@ -4123,19 +4124,17 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                         serverMsg.toLowerCase(Locale.ROOT).contains("taken") ||
                         serverMsg.toLowerCase(Locale.ROOT).contains("already");
 
+                // No login fallback here: an existing username must never sign the caller in,
+                // even when the registration password happens to match that account. Registration
+                // stops with an error and the user has to log in deliberately on the login screen.
                 if (isAlreadyExists) {
-                    Log.d(TAG, "Username already exists, attempting login fallback with provided credentials");
-                    String loginToken = login(username, password);
-                    if (!loginToken.isEmpty()) {
-                        Log.d(TAG, "Login fallback succeeded for existing username");
-                        return loginToken;
-                    }
+                    Log.w(TAG, "Registration refused: username already exists");
                 }
 
                 if (!serverMsg.isEmpty()) {
                     lastRegisterError = serverMsg;
                 } else if (isAlreadyExists) {
-                    lastRegisterError = "Username already exists. Please check your password or log in.";
+                    lastRegisterError = "Username already exists. Please choose another username or log in instead.";
                 } else {
                     lastRegisterError = "Registration failed (HTTP " + statusCode + (resStr.isEmpty() ? "" : ": " + resStr) + ")";
                 }
@@ -4420,11 +4419,6 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
 
                     final ByteBuffer chatPayload = ByteBuffer.wrap(payload);
                     final long packetChannelId = chatPayload.getInt() & 0xffff_ffffL;
-                    if (packetChannelId != activeChannelId && packetChannelId != visibleChannelId) {
-                        Log.d(TAG, "Ignoring CHAT_MESSAGE for channel " + packetChannelId
-                                + " while active=" + activeChannelId + ", visible=" + visibleChannelId);
-                        break;
-                    }
                     final byte[] ciphertext = new byte[chatPayload.remaining()];
                     chatPayload.get(ciphertext);
 
