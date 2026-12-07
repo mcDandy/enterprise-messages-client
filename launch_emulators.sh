@@ -88,7 +88,7 @@ then
 fi
 
 # setup emus, if user wishes to run tests on emulators, we will start them up
-if [[ $2 -ne "--no-emu-startup" ]]
+if [[ -z "${2:-}" || "$2" != "--no-emu-startup" ]] # $2 && $2 -ne "--no-emu-startup"
 then
     echo "starting 2 emulators"
 
