@@ -4124,9 +4124,6 @@ public class ServerConnectionManager implements WebSocketClient.WebSocketClientL
                         serverMsg.toLowerCase(Locale.ROOT).contains("taken") ||
                         serverMsg.toLowerCase(Locale.ROOT).contains("already");
 
-                // No login fallback here: an existing username must never sign the caller in,
-                // even when the registration password happens to match that account. Registration
-                // stops with an error and the user has to log in deliberately on the login screen.
                 if (isAlreadyExists) {
                     Log.w(TAG, "Registration refused: username already exists");
                 }
