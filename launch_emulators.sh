@@ -260,7 +260,7 @@ then
 	-e runId "$run_id" \
 	-e username first \
 	-e password secret \
-	-e memberUserId 3 \
+	-e memberUserId 11 \
 	"$test_component" &
     administrator_pid=$!
 
