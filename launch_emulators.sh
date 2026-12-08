@@ -1,6 +1,63 @@
 #!/bin/bash
 
+if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
+    cat <<'HELP'
+Usage: ./launch_emulators.sh COMMAND [DEVICE_ID|--no-emu-startup]
+
+Test and build commands:
+  goal:test:all                    Run JVM unit and integration tests
+  goal:test:android                Run all connected-device instrumentation tests
+  goal:test:e2e-send               Run the two-emulator message flow
+  goal:test:keyRotation            Run the two-emulator channel-key rotation flow
+  goal:build                       Install the app and Android test package
+  goal:build:javadocs               Generate application JavaDocs
+
+Focused instrumentation commands:
+  goal:test:appContext
+  goal:test:login                  goal:test:registerScreen
+  goal:test:navigation              goal:test:sendMessage
+  goal:test:createServer            goal:test:emptyServerName
+  goal:test:createChannel           goal:test:addChannelMember
+  goal:test:emptyChannelName        goal:test:changeDisplayName
+  goal:test:logout                  goal:test:settingsLoggedOut
+  goal:test:settingsEditNameDialog  goal:test:settingsIdentityResetCancel
+  goal:test:androidStorageLegacyType
+  goal:test:androidStorageKeyStore
+  goal:test:notificationChannel     goal:test:notificationUnreadCount
+  goal:test:localNetworkPermission
+  goal:test:publicNetworkPermission
+  goal:test:networkHostnamePermission
+  goal:test:cryptoKeyAgreement
+  goal:test:cryptoRejectsInvalidPeerKey
+
+Other commands:
+  goal:list:tasks                   List Gradle tasks
+  goal:uninstallAll                 Uninstall the app from connected devices
+  goal:emu:destroy                  Stop the configured emulators
+  goal:emu:clean                    Stop and remove the configured emulators
+  goal:logcat:create:emu1            Follow app logs from emulator-5554
+  goal:logcat:create:emu2            Follow app logs from emulator-5556
+  goal:logcats:term TERMINAL         Open logcat windows using TERMINAL
+
+Arguments:
+  DEVICE_ID                        Device for a focused instrumentation test
+  --no-emu-startup                 Skip automatic emulator startup (uses the
+                                   default device for a focused test)
+
+Run this script from the project root. Android commands require the configured
+Android SDK and emulator names expected by this script. E2E commands also need
+the configured test accounts and backend data.
+HELP
+    exit 0
+fi
+
 # Could also be a Gradle script
+# Tests are based on a very specific environment configuration.
+# Please thoroughly read and understand this script and change any values to match your environment (emulator names, device IDs, test data, etc.), if you wish to run the tests on your own machine.
+# The script is designed to be run from the root of the project directory.
+# The Android SDK must be installed and the ANDROID_HOME and ANDROID_SDK_ROOT environment variables must be set to the correct paths.
+# Due to the nature of the E2E tests, and non-deterministic behavior of the Android emulator, sporadic test failures may occur.
+# If you encounter a failure, please re-run the tests to verify if the failure is reproducible.
 
 echo "starting automatic emulator testing for Android"
 
@@ -26,6 +83,9 @@ run_instrumented_test() {
     local class_name="$1"
     local method_name="$2"
     local device="${3:-emulator-5554}"
+    if [[ "$device" == "--no-emu-startup" ]]; then
+        device="emulator-5554"
+    fi
 
     if ! ./gradlew installDebug installDebugAndroidTest; then
         return 1
@@ -87,11 +147,16 @@ then
     exit
 fi
 
-# setum emus
-echo "starting 2 emulators"
+# setup emus, if user wishes to run tests on emulators, we will start them up
+if [[ -z "${2:-}" || "$2" != "--no-emu-startup" ]] # $2 && $2 -ne "--no-emu-startup"
+then
+    echo "starting 2 emulators"
 
-$android emulator start small_phone
-$android emulator start medium_phone
+    $android emulator create small_phone
+    $android emulator create medium_phone
+    $android emulator start small_phone
+    $android emulator start medium_phone
+fi
 
 if [[ $1 == "goal:build" ]];
 then
@@ -217,7 +282,7 @@ then
 	-e class cz.mkdaniel.enterprisemessenger.TwoEmulatorMessageFlowTest#twoEmulatorMessageFlow \
 	-e role receiver \
 	-e runId run-001 \
-	-e username android_user3 \
+	-e username second \
     	-e password secret \
 	-e serverName "test_servver" \
 	-e channelName "test" \
@@ -225,7 +290,7 @@ then
     receiver_pid=$!
     $adb -s emulator-5554 shell am instrument -w \
 	-e class cz.mkdaniel.enterprisemessenger.TwoEmulatorMessageFlowTest#twoEmulatorMessageFlow \
-	-e username android_user2 \
+	-e username first \
     	-e password secret \
 	-e serverName "test_servver" \
 	-e role sender \
@@ -253,9 +318,9 @@ then
 	-e class cz.mkdaniel.enterprisemessenger.ChannelKeyRotationTest#channelKeyRotationAfterAddAndRemove \
 	-e role administrator \
 	-e runId "$run_id" \
-	-e username android_user2 \
+	-e username first \
 	-e password secret \
-	-e memberUserId 3 \
+	-e memberUserId 11 \
 	"$test_component" &
     administrator_pid=$!
 
@@ -263,7 +328,7 @@ then
 	-e class cz.mkdaniel.enterprisemessenger.ChannelKeyRotationTest#channelKeyRotationAfterAddAndRemove \
 	-e role member \
 	-e runId "$run_id" \
-	-e username android_user3 \
+	-e username second \
 	-e password secret \
 	"$test_component" &
 

@@ -28,6 +28,34 @@ Components, RecyclerView, OkHttp, and AndroidX libraries.
 - Responsive Material UI with navigation drawer and bottom navigation
 - Settings screen and app configuration support
 
+## Test Showcases
+
+These GIFs demonstrate selected end-to-end and instrumented app flows:
+
+### Two-device message exchange
+
+The E2E test sends a message from one emulator and verifies that it appears on the other.
+
+![Two-emulator message exchange](showcases/e2e-send-test20261207233830.gif)
+
+### Channel key rotation
+
+The E2E test verifies a member can read messages after being added to a channel, then cannot read new messages after removal.
+
+![Channel key rotation after membership changes](showcases/keyRotation-test20260812003530.gif)
+
+### Change display name
+
+The instrumented settings flow updates the signed-in account's display name and checks that the new value appears.
+
+![Change display name](showcases/changeDisplayName-test20260812122230.gif)
+
+### Log out
+
+The instrumented settings flow logs out and verifies that the login screen is shown.
+
+![Log out](showcases/logout-test20260812124030.gif)
+
 ## Project Structure
 
 ```txt
