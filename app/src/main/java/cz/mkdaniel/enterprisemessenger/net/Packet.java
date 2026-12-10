@@ -1,6 +1,5 @@
 package cz.mkdaniel.enterprisemessenger.net;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.DataInputStream;
@@ -86,7 +85,7 @@ public class Packet {
         final var dis = (inputStream instanceof DataInputStream) ? (DataInputStream) inputStream : new DataInputStream(inputStream);
         byte type = dis.readByte();
 
-        final byte[] rawPayload = readRemaining(dis);
+        final var rawPayload = dis.readAllBytes();
 
         if (rawPayload.length > 10 * 1024 * 1024) { // 10MB safety cap
             throw new IOException("Invalid packet payload length: " + rawPayload.length);
@@ -98,27 +97,6 @@ public class Packet {
         }
 
         return new Packet(type, finalPayload);
-    }
-
-    /**
-     * Reads the rest of {@code in}, i.e. everything after the one-byte packet type.
-     * <p>
-     * Hand-rolled rather than {@code InputStream.readAllBytes()}: that method only exists from API
-     * 34, and a frame read on an older phone would end the chat session with a {@code NoSuchMethodError}.
-     *
-     * @param in the in value to process
-     * @return the read remaining data
-     * @throws IOException if an I/O error occurs.
-     */
-    private static byte[] readRemaining(final InputStream in) throws IOException {
-        final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-        final byte[] chunk = new byte[8192];
-
-        for (int count = in.read(chunk); count != -1; count = in.read(chunk)) {
-            buffer.write(chunk, 0, count);
-        }
-
-        return buffer.toByteArray();
     }
 
     /**

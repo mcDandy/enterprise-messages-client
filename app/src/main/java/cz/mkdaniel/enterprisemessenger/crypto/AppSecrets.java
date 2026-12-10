@@ -20,10 +20,8 @@ public final class AppSecrets {
     private final PeerSecretRegistry peerSecrets;
 
     private AppSecrets(Context context) {
-        // The context is what lets the provider fall back to a software master key below Android 13;
-        // pass null (or use the no-arg constructor) to keep it keystore-only.
         this.blobs = new SecureBlobStore(
-                new SharedPreferencesSink(context), new AndroidKeyStoreMasterKey(context));
+                new SharedPreferencesSink(context), new AndroidKeyStoreMasterKey());
 
         this.channelKeys = new ChannelKeyRegistry(blobs);
         this.peerSecrets = new PeerSecretRegistry(blobs);
