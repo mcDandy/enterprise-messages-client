@@ -142,7 +142,11 @@ activity lifecycle.
 
 ### Automated Build Script
 
-To automatically fetch the server certificate, place it in raw resources, update `strings.xml` with the server IP, and build the debug APK:
+For local development only, use a server configured with `EMS_PROFILE=development`.
+The scripts copy its public certificate into `app/src/debug/res/raw/devserver.crt`,
+create a debug-only network security configuration, update `strings.xml` with
+the server IP and build the debug APK. System CAs and that specific certificate
+are trusted; user-installed CAs are not.
 
 **PowerShell (Windows):**
 ```powershell
@@ -156,9 +160,19 @@ To automatically fetch the server certificate, place it in raw resources, update
 
 ### Manual Build
 
+A clean checkout uses only the system trust store, including in debug builds.
+Use the development scripts above to enable an explicit test server certificate.
+
 ```bash
 ./gradlew assembleDebug
 ```
+
+For production, configure the server address and port in `strings.xml`, then
+build `./gradlew assembleRelease`. The release does not contain the development
+certificate and must be signed with a separately managed Android signing key.
+Remove any old `app/src/main/res/raw/devserver.crt` before building. The server
+must present a certificate trusted by Android system CAs. The server's Docker
+build also supports this workflow through `EMS_PROFILE=production`.
 
 ### Run
 
