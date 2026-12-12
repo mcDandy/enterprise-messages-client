@@ -42,6 +42,15 @@ android {
     }
 }
 
+// A development server certificate must never be packaged in a non-debug variant.
+def misplacedDevCertificates = fileTree('src') {
+    include '*/res/raw*/devserver.*'
+    exclude 'debug/**'
+}
+if (!misplacedDevCertificates.isEmpty()) {
+    throw new GradleException('Remove devserver certificates from non-debug resources; use src/debug/res/raw instead.')
+}
+
 tasks.register('generateJavadocs', Javadoc) {
     group = 'documentation'
     description = 'Generates JavaDoc for the main application source.'

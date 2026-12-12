@@ -23,15 +23,18 @@ $ErrorActionPreference = "Stop"
 
 Write-Host "=== Step 1: Running server's certificate creation script ==="
 $serverCertScript = Join-Path $ServerRepoPath "scripts\create-dev-certificate.ps1"
-if (Test-Path $serverCertScript) {
+if (Test-Path (Join-Path $ServerRepoPath "certs\certificate.pem")) {
+    Write-Host "Using existing server certificate."
+} elseif (Test-Path $serverCertScript) {
     Write-Host "Executing $serverCertScript with IP $ServerIp..."
     & pwsh -File $serverCertScript $ServerIp
+    if ($LASTEXITCODE -ne 0) { throw "Certificate creation failed." }
 } else {
     Write-Warning "Server certificate script not found at $serverCertScript. Attempting fallback..."
 }
 
-Write-Host "=== Step 2: Copying certificate to app/src/main/res/raw/devserver.crt ==="
-$rawDir = "app/src/main/res/raw"
+Write-Host "=== Step 2: Copying certificate to app/src/debug/res/raw/devserver.crt ==="
+$rawDir = "app/src/debug/res/raw"
 if (-not (Test-Path $rawDir)) {
     New-Item -ItemType Directory -Force -Path $rawDir | Out-Null
 }
@@ -43,6 +46,14 @@ if (Test-Path $serverCertPath) {
     Write-Host "Copied server certificate from $serverCertPath to $certDestination"
 } else {
     throw "Server certificate not found at $serverCertPath after running creation script."
+}
+
+$debugXmlDir = "app/src/debug/res/xml"
+New-Item -ItemType Directory -Force -Path $debugXmlDir | Out-Null
+Copy-Item -Path "scripts/development-network-security-config.xml" -Destination (Join-Path $debugXmlDir "network_security_config.xml") -Force
+# Remove a public certificate exported by older versions of this script.
+if (Test-Path "app/src/main/res/raw/devserver.crt") {
+    Remove-Item "app/src/main/res/raw/devserver.crt"
 }
 
 Write-Host "=== Step 3: Setting server IP ($ServerIp) and port ($ServerPort) in strings.xml ==="
